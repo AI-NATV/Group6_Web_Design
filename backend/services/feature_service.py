@@ -21,6 +21,7 @@ from sklearn.preprocessing import StandardScaler
 from backend.models import DatasetForecastTask, ForecastRequest
 from backend.services.forecast_service import (
     ForecastValidationError, _date, _number, _prepare, run_forecast,
+    validation_rounds,
 )
 
 LOOKBACK = 7
@@ -87,7 +88,7 @@ def recommend_features(dataset, task):
     if len(dataset.columns) > MAX_COLUMNS:
         raise ForecastValidationError("Feature review supports up to 100 columns. Use a smaller dataset or run baselines only.")
     _, dates, values, groups, quality = _prepared(dataset, task)
-    end = len(values) - 3 * task.horizon
+    end = len(values) - (1 + validation_rounds(len(values), task.horizon, task.season_length)) * task.horizon
     train_dates, target = dates[:end], values[:end]
     samples = end - task.horizon - LOOKBACK + 1
     enough = samples >= MIN_SAMPLES
@@ -202,7 +203,7 @@ def assisted_forecast(dataset, task):
         raise ForecastValidationError("Could not fit the selected features. Review their numeric scale or run baselines only.") from error
     result["feature_plan"] = {"method": "rules_and_training_statistics", "selected_features": selected,
                               "feature_policy": "historical_snapshot", "confirmed": bool(selected and task.confirmed),
-                              "used_by_selected_model": selected if result["selected_model"] == "ridge_lagged" else [],
+                              "used_by_selected_model": selected if "ridge_lagged" in (result["selected_model"], *result["combined_models"]) else [],
                               "review_training_end": review["training_end"] if selected else None,
                               "series_column": task.series_column, "series_value": task.series_value}
     result["insights"] = _insights(dates, values, result["forecast"])

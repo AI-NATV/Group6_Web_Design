@@ -72,6 +72,8 @@ const Api = (() => {
     deleteVisual: (id) => request(`/api/v1/visuals/${encodeURIComponent(id)}`, { method: "DELETE" }),
     reviewFeatures: (datasetId, payload) => request(`/api/v1/datasets/${encodeURIComponent(datasetId)}/feature-review`, json("POST", payload)),
     forecastDataset: (datasetId, payload) => request(`/api/v1/datasets/${encodeURIComponent(datasetId)}/forecast`, json("POST", payload)),
+    assistantInfo: (datasetId) => request(`/api/v1/datasets/${encodeURIComponent(datasetId)}/assistant`),
+    askAssistant: (datasetId, question) => request(`/api/v1/datasets/${encodeURIComponent(datasetId)}/assistant`, json("POST", question)),
     listForecastRuns: (datasetId) => request(`/api/v1/datasets/${encodeURIComponent(datasetId)}/forecast-runs`),
     getForecastRun: (runId) => request(`/api/v1/forecast-runs/${encodeURIComponent(runId)}`),
     deleteForecastRun: (runId) => request(`/api/v1/forecast-runs/${encodeURIComponent(runId)}`, { method: "DELETE" }),

@@ -445,6 +445,30 @@ dialog::backdrop { background: rgba(10, 15, 28, .5); }
 .account-confirm { margin-top: 12px; }
 .account-confirm button { margin: 8px 6px 0 0; }
 
+/* ---------- Assistant panel ---------- */
+#chatOpen { position: fixed; z-index: 15; right: 20px; bottom: 20px; border-radius: 999px; box-shadow: 0 6px 22px rgba(20, 28, 45, .28); }
+#chatPanel { position: fixed; z-index: 25; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; width: min(430px, 100vw); border-left: 1px solid var(--line); background: var(--surface); box-shadow: -10px 0 34px rgba(10, 15, 28, .18); }
+.chat-head { display: flex; align-items: center; gap: 4px; padding: 12px 12px 12px 18px; border-bottom: 1px solid var(--line); }
+.chat-head h2 { flex: 1; }
+#chatBody { flex: 1; position: relative; overflow-y: auto; padding: 16px 18px; }
+#chatLog { display: grid; gap: 14px; }
+.chat-entry { min-width: 0; }
+.chat-text { width: fit-content; max-width: 100%; padding: 9px 13px; border-radius: 12px; background: var(--surface-soft); white-space: pre-line; overflow-wrap: anywhere; }
+.chat-entry.user .chat-text { max-width: 88%; margin-left: auto; background: var(--brand); color: var(--on-brand); }
+.chat-entry.error .chat-text { background: var(--bad-bg); color: var(--bad); }
+.chat-wait { color: var(--muted); }
+.chat-result { margin-top: 10px; padding: 13px; border: 1px solid var(--line); border-radius: 12px; }
+.chat-result .chart-wrap { margin: 8px 0 12px; }
+.chat-result .chart-table { margin: 0 0 12px; }
+#chatSuggestions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 16px; }
+.chat-suggestion { white-space: normal; justify-content: flex-start; border-color: var(--line); background: var(--surface); color: var(--ink); font-weight: 500; text-align: left; }
+.chat-suggestion:hover:not(:disabled) { border-color: var(--brand); background: var(--brand-soft); }
+.chat-suggestion .icon { color: var(--brand); }
+#chatFoot { padding: 12px 18px 14px; border-top: 1px solid var(--line); }
+#chatForm { display: flex; align-items: flex-end; gap: 8px; margin-bottom: 8px; }
+#chatForm textarea { flex: 1; min-width: 0; resize: none; }
+.reliability { margin-bottom: 16px; }
+
 /* ---------- 12. Responsive ---------- */
 @media (max-width: 1080px) {
   .dashboard-grid > .card, .dashboard-grid > .span-8 { grid-column: span 6; }
@@ -501,7 +525,7 @@ dialog::backdrop { background: rgba(10, 15, 28, .5); }
 
 /* ---------- 13. Print: "Print / PDF" on the overview ---------- */
 @media print {
-  .app-header, .app-footer, .actions, .card-tools, .chart-table, .filter-bar, #toasts, .skip-link { display: none !important; }
+  .app-header, .app-footer, #chatOpen, #chatPanel, .actions, .card-tools, .chart-table, .filter-bar, #toasts, .skip-link { display: none !important; }
   body, .card, .kpi { background: #ffffff; box-shadow: none; }
   .page { width: 100%; margin: 0; }
   .card, .kpi, .insights { break-inside: avoid; }

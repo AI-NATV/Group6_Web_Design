@@ -225,6 +225,50 @@ const Charts = (() => {
     return { build, table };
   }
 
+  // ---------- forecasts ----------
+  const modelNames = {
+    naive: "forecast.naive", moving_average: "forecast.average", holt_damped: "forecast.holt", theta: "forecast.theta",
+    ridge_history: "forecast.ridgeHistory", seasonal_naive: "forecast.seasonal", holt_winters: "forecast.holtWinters",
+    holt_winters_log: "forecast.holtWintersLog", ridge_lagged: "assistant.ridge", combination: "forecast.combination",
+  };
+  const modelName = (model) => t(modelNames[model] || "forecast.naive");
+  const pointLabel = (point) => (point.date ? UI.formatDate(point.date, "short") : t("forecast.observation", { step: point.step }));
+
+  function reliabilityText({ reliability }) {
+    return t(`forecast.reliability.${reliability.level}`, { won: reliability.rounds_won, count: reliability.rounds });
+  }
+
+  /* Recent values, the prediction and its likely range. */
+  function forecast(result, compact = false) {
+    const history = (result.history || []).slice(-Math.max(compact ? 30 : 60, result.horizon * (compact ? 1 : 3)));
+    const labels = [...history.map((point) => point.date), ...result.forecast.map((point) => point.date || "")];
+    const gap = history.map(() => null);
+    const last = history[history.length - 1].actual;
+    const join = (values) => [...gap.slice(1), last, ...values]; // the forecast line starts at the last real point
+    const hasRange = result.forecast.every((point) => typeof point.lower === "number");
+    const range = (key, fill) => ({ label: key, data: join(result.forecast.map((point) => point[key])), hiddenInTooltip: true, borderWidth: 0, pointRadius: 0, pointHoverRadius: 0, fill, backgroundColor: alpha(series(1), 0.16) });
+    const setup = options({ legend: true, zero: false, yTitle: compact ? "" : result.target_column });
+    setup.plugins.legend.labels.filter = (item) => !["lower", "upper"].includes(item.text);
+    setup.plugins.tooltip.filter = (item) => item.raw !== null && !item.dataset.hiddenInTooltip && !(item.datasetIndex === 1 && item.dataIndex === history.length - 1);
+    setup.plugins.tooltip.callbacks.title = (items) => (items[0] ? (labels[items[0].dataIndex] ? UI.formatDate(labels[items[0].dataIndex], "long") : t("forecast.observation", { step: items[0].dataIndex - history.length + 1 })) : "");
+    setup.plugins.tooltip.callbacks.afterLabel = (item) => {
+      const point = result.forecast[item.dataIndex - history.length];
+      return hasRange && item.datasetIndex === 1 && point ? `   ${t("forecast.range")}: ${UI.formatNumber(point.lower)} – ${UI.formatNumber(point.upper)}` : "";
+    };
+    return {
+      type: "line",
+      data: {
+        labels: [...history.map((point) => UI.formatDate(point.date, "short")), ...result.forecast.map(pointLabel)],
+        datasets: [
+          { label: t("forecast.actual"), data: [...history.map((point) => point.actual), ...result.forecast.map(() => null)], ...lineStyle(0, false, labels.length) },
+          { label: t("forecast.futurePoint"), data: join(result.forecast.map((point) => point.predicted)), ...lineStyle(1, false, labels.length), borderDash: [6, 3] },
+          ...(hasRange ? [range("lower", false), range("upper", "-1")] : []),
+        ],
+      },
+      options: setup,
+    };
+  }
+
   // ---------- table view and exports ----------
   function tableHtml({ headers, rows }, caption, limit = 100) {
     const cell = (value) => (typeof value === "number" ? `<td class="number">${UI.formatNumber(value)}</td>` : `<td>${UI.escapeHtml(value ?? "–")}</td>`);
@@ -259,5 +303,5 @@ const Charts = (() => {
     copy.toBlob((blob) => UI.download(blob, fileName(name, "png")));
   }
 
-  return { available, series, alpha, css, options, lineStyle, barStyle, mount, unmount, isDate, visual, describe, tableHtml, toCsv, downloadCsv, downloadPng };
+  return { available, series, alpha, css, options, lineStyle, barStyle, mount, unmount, isDate, visual, describe, forecast, modelName, reliabilityText, tableHtml, toCsv, downloadCsv, downloadPng };
 })();

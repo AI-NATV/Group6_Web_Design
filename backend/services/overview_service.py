@@ -32,7 +32,7 @@ def aggregation_for(column: str, profile: dict | None = None) -> str:
     return "average" if NON_ADDITIVE.search(name) else "sum"
 
 
-def _columns(dataset, frame):
+def classify_columns(dataset, frame):
     """Split the columns into date / measures / dimensions using the user's review, else the import profile."""
 
     dates, measures, dimensions = [], [], []
@@ -92,7 +92,7 @@ def _clean(value) -> str:
 def build_overview(dataset, start: date | None = None, end: date | None = None, measure: str | None = None,
                    dimension: str | None = None, value: str | None = None) -> dict:
     frame = pd.DataFrame(dataset.data, columns=dataset.columns)
-    dates, measures, dimensions = _columns(dataset, frame)
+    dates, measures, dimensions = classify_columns(dataset, frame)
     if measure and measure != ROWS and measure not in measures:
         raise OverviewError(f"{measure!r} is not a numeric measure of this dataset.")
     if dimension and dimension not in dimensions:

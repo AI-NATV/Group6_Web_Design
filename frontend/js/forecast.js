@@ -3,11 +3,6 @@ const ForecastWorkspace = (() => {
   let review = null;
   let lastReport = null;
   const t = (key, variables) => I18n.t(key, variables);
-  const modelNames = {
-    naive: "forecast.naive", moving_average: "forecast.average",
-    holt_damped: "forecast.holt", holt_winters: "forecast.holtWinters", seasonal_naive: "forecast.seasonal",
-    ridge_lagged: "assistant.ridge",
-  };
   const HORIZONS = [7, 14, 30];
   const number = (value) => UI.formatNumber(value);
   const el = (id) => document.getElementById(id);
@@ -128,8 +123,7 @@ const ForecastWorkspace = (() => {
     }
   }
 
-  const modelName = (model) => t(modelNames[model] || "forecast.naive");
-  const pointLabel = (point) => (point.date ? UI.formatDate(point.date, "short") : t("forecast.observation", { step: point.step }));
+  const modelName = Charts.modelName;
 
   /* The server words its warnings in English; the known ones are translated here. */
   function warningText(warning) {
@@ -167,36 +161,6 @@ const ForecastWorkspace = (() => {
     ].join("");
   }
 
-  function forecastConfig(result) {
-    const history = (result.history || []).slice(-Math.max(60, result.horizon * 3));
-    const labels = [...history.map((point) => point.date), ...result.forecast.map((point) => point.date || "")];
-    const gap = history.map(() => null);
-    const last = history[history.length - 1].actual;
-    const join = (values) => [...gap.slice(1), last, ...values]; // the forecast line starts at the last real point
-    const hasRange = result.forecast.every((point) => typeof point.lower === "number");
-    const range = (key, fill) => ({ label: key, data: join(result.forecast.map((point) => point[key])), hiddenInTooltip: true, borderWidth: 0, pointRadius: 0, pointHoverRadius: 0, fill, backgroundColor: Charts.alpha(Charts.series(1), 0.16) });
-    const setup = Charts.options({ legend: true, zero: false, yTitle: result.target_column });
-    setup.plugins.legend.labels.filter = (item) => !["lower", "upper"].includes(item.text);
-    setup.plugins.tooltip.filter = (item) => item.raw !== null && !item.dataset.hiddenInTooltip && !(item.datasetIndex === 1 && item.dataIndex === history.length - 1);
-    setup.plugins.tooltip.callbacks.title = (items) => (items[0] ? (labels[items[0].dataIndex] ? UI.formatDate(labels[items[0].dataIndex], "long") : t("forecast.observation", { step: items[0].dataIndex - history.length + 1 })) : "");
-    setup.plugins.tooltip.callbacks.afterLabel = (item) => {
-      const point = result.forecast[item.dataIndex - history.length];
-      return hasRange && item.datasetIndex === 1 && point ? `   ${t("forecast.range")}: ${number(point.lower)} – ${number(point.upper)}` : "";
-    };
-    return {
-      type: "line",
-      data: {
-        labels: [...history.map((point) => UI.formatDate(point.date, "short")), ...result.forecast.map(pointLabel)],
-        datasets: [
-          { label: t("forecast.actual"), data: [...history.map((point) => point.actual), ...result.forecast.map(() => null)], ...Charts.lineStyle(0, false, labels.length) },
-          { label: t("forecast.futurePoint"), data: join(result.forecast.map((point) => point.predicted)), ...Charts.lineStyle(1, false, labels.length), borderDash: [6, 3] },
-          ...(hasRange ? [range("lower", false), range("upper", "-1")] : []),
-        ],
-      },
-      options: setup,
-    };
-  }
-
   function backtestConfig(result) {
     const line = (label, key, index, extra = {}) => ({ label, data: result.backtest.map((point) => point[key]), ...Charts.lineStyle(index, false, result.backtest.length), ...extra });
     const gray = Charts.css("--muted");
@@ -220,7 +184,12 @@ const ForecastWorkspace = (() => {
     el("forecastPlaceholder").hidden = true;
     el("forecastResults").hidden = false;
     el("forecastTitle").textContent = t("forecast.resultTitle", { target: result.target_column, count: result.horizon });
-    el("forecastModel").textContent = t("forecast.chosenModel", { name: modelName(result.selected_model) });
+    const members = result.combined_models || [];
+    el("forecastModel").textContent = members.length ? t("forecast.combinedModels", { names: members.map(modelName).join(", ") }) : t("forecast.chosenModel", { name: modelName(result.selected_model) });
+    const level = result.reliability?.level; // runs saved by earlier versions have none
+    el("forecastReliability").hidden = !level;
+    el("forecastReliability").className = `message reliability ${{ high: "success", medium: "info", low: "warning" }[level] || ""}`;
+    el("forecastReliability").textContent = level ? Charts.reliabilityText(result) : "";
     renderVerdict(result);
     el("forecastRange").textContent = result.interval ? t("forecast.rangeNote", { covered: result.interval.test_covered, count: result.interval.test_count }) : "";
     el("forecastWarnings").innerHTML = result.warnings.filter((warning) => !warning.startsWith("Point forecasts only"))
@@ -230,7 +199,7 @@ const ForecastWorkspace = (() => {
     const period = (start, end) => `${UI.formatDate(start)} – ${UI.formatDate(end)}`;
     el("forecastSplits").innerHTML = [
       stage(t("forecast.initialTraining"), period(split.initial_train_start, split.initial_train_end), t("forecast.observationsCount", { count: split.initial_train_count })),
-      stage(t("forecast.validation"), period(split.validation_start, split.validation_end), t("forecast.validationPurpose")),
+      stage(t("forecast.validation"), period(split.validation_start, split.validation_end), t("forecast.validationPurpose", { count: split.validation_folds })),
       stage(t("forecast.heldTest"), period(split.test_start, split.test_end), t("forecast.testPurpose")),
       stage(t("forecast.finalRefit"), t("forecast.observationsCount", { count: split.refit_count }), t("forecast.refitPurpose")),
     ].join("");
@@ -241,13 +210,13 @@ const ForecastWorkspace = (() => {
       rows: result.backtest.map((point) => [point.date, point.actual, point.predicted, point.naive]) }, t("forecast.heldOut"));
     el("forecastTable").innerHTML = Charts.tableHtml(forecastTable(result), t("forecast.futureCaption"));
     const features = result.feature_plan?.selected_features || [];
-    el("forecastFeaturePlan").textContent = features.length ? t(result.selected_model === "ridge_lagged" ? "assistant.ridgeWon" : "assistant.baselineWon", { features: features.join(", ") }) : "";
+    el("forecastFeaturePlan").textContent = features.length ? t(result.feature_plan.used_by_selected_model.length ? "assistant.ridgeWon" : "assistant.baselineWon", { features: features.join(", ") }) : "";
     el("forecastMethod").textContent = t("forecast.parameters", { parameters: JSON.stringify(result.model_parameters) });
     if (!Charts.available()) {
       UI.setMessage("forecastMessage", t("chart.unavailable"), "warning");
       return;
     }
-    Charts.mount("forecastChart", () => forecastConfig(result));
+    Charts.mount("forecastChart", () => Charts.forecast(result));
     drawEvaluation = () => {
       Charts.mount("backtestChart", () => backtestConfig(result));
       Charts.mount("comparisonChart", () => comparisonConfig(models, result.selected_model));
@@ -353,6 +322,8 @@ const ForecastWorkspace = (() => {
     bindEvents();
     eligibility();
     loadHistory();
+    const linked = new URLSearchParams(window.location.search).get("run"); // from the assistant
+    if (linked) openRun(linked);
   }
 
   function bindEvents() {

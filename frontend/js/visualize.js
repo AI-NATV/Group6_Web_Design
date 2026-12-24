@@ -238,6 +238,7 @@ const VisualizeWorkspace = (() => {
 
   // ---------- events ----------
   function bindEvents() {
+    window.addEventListener("dashboardchange", renderDashboard); // saved from the assistant
     el("chartTypes").addEventListener("click", (event) => {
       const type = event.target.closest("[data-chart-type]")?.dataset.chartType;
       if (type) update({ chartType: type });

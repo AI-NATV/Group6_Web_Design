@@ -11,6 +11,7 @@ from datetime import date, timedelta
 from statistics import fmean
 
 from backend.models import ForecastRequest
+from backend.services.forecast_models import MIN_RIDGE_ORIGINS, ridge_available, ridge_history, theta
 
 
 class ForecastValidationError(ValueError):
@@ -164,17 +165,33 @@ def _holt_winters(values, horizon, season):
 
 
 INTERVAL_LEVEL = 0.8
+MAX_VALIDATION_FOLDS = 6
+COMBINED = 3  # how many of the best methods are averaged
+FIT_WINDOW = 1000  # smoothing forgets older values, so refitting on them only costs time
 
 
-def _typical_error(errors):
-    """Split-conformal style half-width: the 80% quantile of absolute validation errors.
+def validation_rounds(count, horizon, season):
+    """Two to six rounds before the test window: more when enough history is left to learn from first."""
 
-    It is one width for every step and assumes future errors resemble the
-    validation ones; the response reports how often it held on the test window.
+    comfortable = max(MIN_RIDGE_ORIGINS + horizon + 4 * max(7, season), 2 * season)
+    return max(2, min(MAX_VALIDATION_FOLDS, (count - horizon - comfortable) // horizon))
+
+
+def _half_widths(folds, horizon):
+    """80% quantile of the absolute validation errors, for the near, middle and far part of the horizon.
+
+    Errors usually grow with distance, so the width never shrinks. It assumes future
+    errors resemble the validation ones; the response reports how often it held on the test window.
     """
 
-    ordered = sorted(abs(error) for error in errors)
-    return ordered[min(len(ordered), math.ceil((len(ordered) + 1) * INTERVAL_LEVEL)) - 1]
+    parts = max(1, min(3, horizon, len(folds) * horizon // 12))
+    widths, widest = [], 0.0
+    for part in range(parts):
+        start, end = part * horizon // parts, (part + 1) * horizon // parts
+        ordered = sorted(abs(error) for fold in folds for error in fold[start:end])
+        widest = max(widest, ordered[min(len(ordered), math.ceil((len(ordered) + 1) * INTERVAL_LEVEL)) - 1])
+        widths.extend([widest] * (end - start))
+    return widths
 
 
 def predict(name, values, horizon, season_length=0):
@@ -186,8 +203,16 @@ def predict(name, values, horizon, season_length=0):
         return [fmean(values[-window:])] * horizon, {"window": window}
     if name == "seasonal_naive":
         return [values[-season_length + step % season_length] for step in range(horizon)], {"season_length": season_length}
+    if name == "theta":
+        return theta(values[-FIT_WINDOW:], horizon, season_length)
+    if name == "ridge_history":
+        return ridge_history(values, horizon, season_length)
     if name == "holt_winters":
-        return _holt_winters(values, horizon, season_length)
+        return _holt_winters(values[-FIT_WINDOW:], horizon, season_length)
+    if name == "holt_winters_log":  # the season grows with the level
+        predictions, parameters = _holt_winters([math.log(value) for value in values[-FIT_WINDOW:]], horizon, season_length)
+        ceiling = math.log(max(values)) + 5  # keeps a runaway trend finite
+        return [math.exp(min(value, ceiling)) for value in predictions], {**parameters, "scale": "logarithm"}
     if name != "holt_damped":
         raise ValueError("Unknown forecasting method")
     # Small deterministic grid: smoothing parameters fit to training residuals,
@@ -196,7 +221,7 @@ def predict(name, values, horizon, season_length=0):
     for alpha in (0.2, 0.5, 0.8):
         for beta in (0.05, 0.2):
             for phi in (0.9, 0.98):
-                level, trend, loss = _holt_state(values, alpha, beta, phi)
+                level, trend, loss = _holt_state(values[-FIT_WINDOW:], alpha, beta, phi)
                 if best is None or loss < best[0]:
                     best = (loss, level, trend, alpha, beta, phi)
     _, level, trend, alpha, beta, phi = best
@@ -209,46 +234,90 @@ def metrics(actual, predicted):
     return {"mae": fmean(abs(error) for error in errors), "rmse": math.sqrt(fmean(error ** 2 for error in errors))}
 
 
+def _reliability(selected, naive, test, naive_test, scale):
+    """How far to trust the result: its error against "repeat the last value" on every checked window."""
+
+    rounds = [*zip((fold["mae"] for fold in selected["folds"]), (fold["mae"] for fold in naive["folds"])),
+              (test["mae"], naive_test["mae"])]
+    own, baseline = fmean(pair[0] for pair in rounds), fmean(pair[1] for pair in rounds)
+    won = sum(mine < reference for mine, reference in rounds)
+    if own <= 1e-9 * scale:
+        level = "high"
+    elif own <= 0.75 * baseline and won >= 0.7 * len(rounds):
+        level = "high"
+    elif own <= 0.95 * baseline and won > len(rounds) / 2:
+        level = "medium"
+    else:
+        level = "low"
+    return {"level": level, "error_vs_naive": own / baseline if baseline > 0 else None,
+            "rounds_won": won, "rounds": len(rounds)}
+
+
 def run_forecast(request: ForecastRequest, extra_predictors=None):
     # Optional trusted server-side predictors use exactly the same temporal splits.
     # The public legacy endpoint does not supply any extra predictors.
     extra_predictors = extra_predictors or {}
-    def forecast_with(name, prefix):
-        if name in extra_predictors:
-            return extra_predictors[name](prefix, request.horizon, request.season_length)
-        return predict(name, prefix, request.horizon, request.season_length)
-
     dates, values, frequency, warnings, quality = _prepare(request)
     horizon = request.horizon
-    train_end = len(values) - 3 * horizon
     test_start = len(values) - horizon
-    models = ["naive", "moving_average", "holt_damped"]
+    never_negative = min(values[:test_start]) >= 0  # sales or prices: a forecast below zero makes no sense
+
+    def forecast_with(name, prefix):
+        method = extra_predictors.get(name) or (lambda *inputs: predict(name, *inputs))
+        predictions, parameters = method(prefix, horizon, request.season_length)
+        return [max(0.0, value) for value in predictions] if never_negative else predictions, parameters
+
+    folds_count = validation_rounds(len(values), horizon, request.season_length)
+    train_end = test_start - folds_count * horizon
+    models = ["naive", "moving_average", "holt_damped", "theta"]
+    if ridge_available(train_end, horizon, request.season_length):
+        models.append("ridge_history")
     if request.season_length:
         models.extend(["seasonal_naive", "holt_winters"])
+        if min(values[:test_start]) > 0:
+            models.append("holt_winters_log")
     models.extend(extra_predictors)
-    comparison, errors = [], {}
-    for name in models:
-        actual, predicted, folds = [], [], []
-        for origin in (train_end, train_end + horizon):
-            forecast, _ = forecast_with(name, values[:origin])
-            actual.extend(values[origin:origin + horizon])
-            predicted.extend(forecast)
-            folds.append({"train_start": dates[0].isoformat(), "train_end": dates[origin - 1].isoformat(),
-                          "validation_start": dates[origin].isoformat(), "validation_end": dates[origin + horizon - 1].isoformat(),
-                          **metrics(values[origin:origin + horizon], forecast)})
-        errors[name] = [a - p for a, p in zip(actual, predicted)]
-        comparison.append({"model": name, "validation": metrics(actual, predicted), "folds": folds})
+    origins = range(train_end, test_start, horizon)
+
+    def score(name, forecasts):
+        folds = [{"train_start": dates[0].isoformat(), "train_end": dates[origin - 1].isoformat(),
+                  "validation_start": dates[origin].isoformat(), "validation_end": dates[origin + horizon - 1].isoformat(),
+                  **metrics(values[origin:origin + horizon], forecast)} for origin, forecast in zip(origins, forecasts)]
+        predicted = [value for forecast in forecasts for value in forecast]
+        return {"model": name, "validation": metrics(values[train_end:test_start], predicted), "folds": folds}
+
+    def average(forecasts):
+        return [fmean(step) for step in zip(*forecasts)]
+
+    validation = {name: [forecast_with(name, values[:origin])[0] for origin in origins] for name in models}
+    comparison = [score(name, validation[name]) for name in models]
     # Stable ties favor the simplest baseline, Naive.
-    selected = min(comparison, key=lambda item: item["validation"]["mae"])["model"]
-    test_predictions, _ = forecast_with(selected, values[:test_start])
+    ranked = sorted(comparison, key=lambda item: item["validation"]["mae"])
+    selected, members = ranked[0]["model"], [ranked[0]["model"]]
+    scale = max(1.0, max(map(abs, values[:test_start])))
+    if ranked[0]["validation"]["mae"] > 1e-9 * scale:
+        # No single method is best on every series; the average of the best three is steadier.
+        selected, members = "combination", [item["model"] for item in ranked[:COMBINED]]
+        validation[selected] = [average(forecasts) for forecasts in zip(*(validation[name] for name in members))]
+        comparison.append(score(selected, validation[selected]))
+
+    def selected_forecast(prefix):
+        fitted = {name: forecast_with(name, prefix) for name in members}
+        if len(members) == 1:
+            return fitted[selected]
+        return average([forecast for forecast, _ in fitted.values()]), {name: parameters for name, (_, parameters) in fitted.items()}
+
+    test_predictions, _ = selected_forecast(values[:test_start])
     naive_test, _ = predict("naive", values[:test_start], horizon)
     test_metrics = metrics(values[test_start:], test_predictions)
     naive_metrics = metrics(values[test_start:], naive_test)
     if test_metrics["mae"] >= naive_metrics["mae"] and selected != "naive":
         warnings.append("The selected model did not beat Naive on the held-out test. Selection still uses validation only.")
-    half_width = _typical_error(errors[selected])
-    covered = sum(abs(a - p) <= half_width for a, p in zip(values[test_start:], test_predictions))
-    future, parameters = forecast_with(selected, values)
+    widths = _half_widths([[actual - value for actual, value in zip(values[origin:origin + horizon], forecast)]
+                           for origin, forecast in zip(origins, validation[selected])], horizon)
+    covered = sum(abs(a - p) <= width for a, p, width in zip(values[test_start:], test_predictions, widths))
+    scored = {item["model"]: item for item in comparison}
+    future, parameters = selected_forecast(values)
     month_end = all(day.day == calendar.monthrange(day.year, day.month)[1] for day in dates)
     forecast_points = []
     try:
@@ -259,17 +328,17 @@ def run_forecast(request: ForecastRequest, extra_predictors=None):
             elif frequency == "monthly":
                 next_date = _month_after(dates[-1], step, month_end)
             forecast_points.append({"step": step, "date": next_date.isoformat() if next_date else None, "predicted": value,
-                                    "lower": value - half_width, "upper": value + half_width})
+                                    "lower": max(0.0, value - widths[step - 1]) if never_negative else value - widths[step - 1], "upper": value + widths[step - 1]})
     except (OverflowError, ValueError) as error:
         raise ForecastValidationError("Future dates fall outside the supported calendar range.") from error
     return {
         "time_column": request.time_column, "target_column": request.target_column,
-        "horizon": horizon, "frequency": frequency, "selected_model": selected,
+        "horizon": horizon, "frequency": frequency, "selected_model": selected, "combined_models": members if selected == "combination" else [],
         "model_parameters": parameters, "comparison": comparison,
         "test_metrics": test_metrics, "naive_test_metrics": naive_metrics,
         "splits": {"initial_train_start": dates[0].isoformat(), "initial_train_end": dates[train_end - 1].isoformat(),
                    "initial_train_count": train_end, "validation_start": dates[train_end].isoformat(),
-                   "validation_end": dates[test_start - 1].isoformat(), "validation_folds": 2,
+                   "validation_end": dates[test_start - 1].isoformat(), "validation_folds": folds_count,
                    "test_start": dates[test_start].isoformat(), "test_end": dates[-1].isoformat(),
                    "test_count": horizon, "refit_count": len(values)},
         "quality": quality, "warnings": warnings,
@@ -277,5 +346,6 @@ def run_forecast(request: ForecastRequest, extra_predictors=None):
         "backtest": [{"date": day.isoformat(), "actual": actual, "predicted": predicted, "naive": naive}
                      for day, actual, predicted, naive in zip(dates[test_start:], values[test_start:], test_predictions, naive_test)],
         "forecast": forecast_points,
-        "interval": {"level": INTERVAL_LEVEL, "half_width": half_width, "test_covered": covered, "test_count": horizon},
+        "interval": {"level": INTERVAL_LEVEL, "half_width": widths[-1], "test_covered": covered, "test_count": horizon},
+        "reliability": _reliability(scored[selected], scored["naive"], test_metrics, naive_metrics, scale),
     }

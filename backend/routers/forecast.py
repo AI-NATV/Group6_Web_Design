@@ -1,10 +1,10 @@
 """Owner-checked feature review, forecasts on saved datasets, and the saved forecast runs."""
 
 from fastapi import APIRouter, HTTPException, status
-from sqlmodel import select
+from sqlmodel import Session, select
 
 from backend.database import SessionDep
-from backend.db_models import ForecastRun, ForecastRunPublic, ForecastRunSummary, Role, User
+from backend.db_models import Dataset, ForecastRun, ForecastRunPublic, ForecastRunSummary, Role, User
 from backend.models import AssistedForecastRequest, AssistedForecastResponse, DatasetForecastTask
 from backend.routers.datasets import get_owned_dataset
 from backend.security import CurrentUser
@@ -24,16 +24,11 @@ def feature_review(dataset_id: int, payload: DatasetForecastTask, session: Sessi
         raise HTTPException(status_code=400, detail=str(error)) from error
 
 
-@router.post("/{dataset_id}/forecast", response_model=AssistedForecastResponse,
-             summary="Compare confirmed historical features against forecasting baselines and save the run")
-def forecast_dataset(dataset_id: int, payload: AssistedForecastRequest, session: SessionDep, user: CurrentUser):
-    dataset = get_owned_dataset(session, dataset_id, user)
-    try:
-        result = assisted_forecast(dataset, payload)
-    except ForecastValidationError as error:
-        raise HTTPException(status_code=400, detail=str(error)) from error
-    data = result if isinstance(result, dict) else result.model_dump()
-    # Keep the run for the dataset owner; the long history series is not stored again.
+def run_and_save(session: Session, dataset: Dataset, payload: AssistedForecastRequest) -> dict:
+    """Forecast and keep the run for the dataset owner; also used by the assistant."""
+
+    data = assisted_forecast(dataset, payload)
+    # The long history series is not stored again.
     stored = {key: value for key, value in data.items() if key != "history"}
     run = ForecastRun(
         owner_id=dataset.owner_id,
@@ -50,6 +45,16 @@ def forecast_dataset(dataset_id: int, payload: AssistedForecastRequest, session:
     session.refresh(run)
     data["run_id"] = run.id
     return data
+
+
+@router.post("/{dataset_id}/forecast", response_model=AssistedForecastResponse,
+             summary="Compare confirmed historical features against forecasting baselines and save the run")
+def forecast_dataset(dataset_id: int, payload: AssistedForecastRequest, session: SessionDep, user: CurrentUser):
+    dataset = get_owned_dataset(session, dataset_id, user)
+    try:
+        return run_and_save(session, dataset, payload)
+    except ForecastValidationError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
 
 @router.get("/{dataset_id}/forecast-runs", response_model=list[ForecastRunSummary],

@@ -28,7 +28,15 @@ ALLOWED_ORIGINS = _origins_from_environment()
 # SQLite (a file under the git-ignored data/ folder) for development; set a
 # PostgreSQL URL such as postgresql+psycopg://user:password@localhost:5432/dbname
 # in the environment for a shared or deployed database. Never commit credentials.
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./data/app.db")
+def _database_url() -> str:
+    """Hosts such as Render and Neon hand out postgres:// or postgresql:// URLs; this app uses the psycopg 3 driver."""
+
+    url = os.getenv("DATABASE_URL", "").strip() or "sqlite:///./data/app.db"
+    scheme, separator, rest = url.partition("://")
+    return f"postgresql+psycopg://{rest}" if separator and scheme in ("postgres", "postgresql") else url
+
+
+DATABASE_URL = _database_url()
 
 # Signs login tokens (JWT). Required, with no default: anyone who knows it can
 # forge a token for any user. Generate one per environment with
@@ -37,3 +45,11 @@ SECRET_KEY = os.getenv("SECRET_KEY", "")
 # "Try the demo" creates guest accounts that are deleted after 24 hours.
 DEMO_ENABLED = os.getenv("DEMO_ENABLED", "true").strip().lower() in ("1", "true", "yes")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
+
+# Chat assistant (optional). The key is read by the Anthropic SDK from the server's
+# environment and never reaches the browser. Without one, only the built-in suggestions work.
+ASSISTANT_ENABLED = os.getenv("ASSISTANT_ENABLED", "").strip().lower() in ("1", "true", "yes") or bool(
+    os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN"))
+ASSISTANT_MODEL = os.getenv("ASSISTANT_MODEL", "").strip() or "claude-opus-5-6"
+# Questions per day for the whole site, because every question costs money.
+ASSISTANT_DAILY_LIMIT = int(os.getenv("ASSISTANT_DAILY_LIMIT", "100"))

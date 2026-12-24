@@ -55,6 +55,7 @@ class ForecastResponse(BaseModel):
     horizon: int
     frequency: str
     selected_model: str
+    combined_models: list[str] = []  # the methods averaged when selected_model is "combination"
     model_parameters: dict[str, Any]
     comparison: list[dict[str, Any]]
     test_metrics: ForecastMetrics
@@ -66,6 +67,7 @@ class ForecastResponse(BaseModel):
     backtest: list[BacktestPoint]
     forecast: list[ForecastPoint]
     interval: dict[str, Any]
+    reliability: dict[str, Any]  # level, error_vs_naive, rounds_won, rounds
 
 
 class DatasetForecastTask(BaseModel):

@@ -1,0 +1,22 @@
+# Render Blueprint, see "Deploy on Render" in docs/TECHNICAL.md.
+services:
+  - type: web
+    name: revenue-analytics
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL # empty = SQLite, erased on every restart
+        sync: false
+      - key: ANTHROPIC_API_KEY # optional, for typed questions
+        sync: false
+      - key: ALLOWED_ORIGINS
+        value: https://revenue-analytics.onrender.com
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"

@@ -2,6 +2,8 @@ import os
 
 # Point the app at an in-memory database before it is imported, so no test can touch data/app.db.
 os.environ["DATABASE_URL"] = "sqlite://"
+for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ASSISTANT_ENABLED"):
+    os.environ.pop(name, None)  # tests never call the real API
 os.environ["SECRET_KEY"] = "test-only-secret-key-not-for-production-use"
 
 import pytest
@@ -29,8 +31,9 @@ TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL", "sqlite://")
 
 @pytest.fixture(autouse=True)
 def fresh_rate_limits():
-    for limiter in (rate_limit.login_limit, rate_limit.demo_limit, rate_limit.feedback_limit):
-        limiter.reset()
+    for limiter in vars(rate_limit).values():
+        if isinstance(limiter, rate_limit.RateLimiter):
+            limiter.reset()
 
 
 @pytest.fixture(name="session")

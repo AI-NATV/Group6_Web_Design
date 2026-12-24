@@ -118,7 +118,7 @@ def test_holt_winters_follows_a_trend_with_a_season(alice):
     dataset_id = upload(alice, "date,revenue\n" + rows)
     result = alice.post(f"{DATASETS}/{dataset_id}/forecast", json={
         "time_column": "date", "target_column": "revenue", "horizon": 4, "season_length": 4}).json()
-    assert result["selected_model"] == "holt_winters"
+    assert "holt_winters" in result["combined_models"]
     assert [point["predicted"] for point in result["forecast"]] == pytest.approx(
         [100 + index + pattern[index % 4] for index in range(80, 84)], abs=2)
 

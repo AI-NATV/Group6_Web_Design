@@ -49,20 +49,21 @@ def test_training_review_reasons_and_no_test_peeking():
                            "Product": "nonNumeric", "Sparse": "missing", "TargetCopy": "targetCopy"}.items():
         assert candidates[column]["reason"] == reason
         assert not candidates[column]["eligible"]
-    for row in data.data[99:]:  # both validation windows AND test
+    for row in data.data[71:]:  # all six validation windows AND test
         row.update(Price=9876, Demand=None, Constant=77, Product=123)
     changed = recommend_features(data, task())
     assert changed["candidates"] == result["candidates"]
-    assert result["training_end"] == "2025-04-09"
+    assert result["training_end"] == "2025-03-12"
 
 
 def test_ridge_beats_baselines_on_known_lagged_signal():
     data = dataset(200)
     result = assisted_forecast(data, confirmed(data, horizon=1))
-    assert len(result["comparison"]) == 4
-    assert result["selected_model"] == "ridge_lagged"
+    scores = {item["model"]: item["validation"]["mae"] for item in result["comparison"]}
+    assert min(scores, key=scores.get) == "ridge_lagged"
+    assert result["combined_models"][0] == "ridge_lagged"
     assert result["test_metrics"]["mae"] < result["naive_test_metrics"]["mae"]
-    assert result["model_parameters"]["strategy"] == "direct_multi_output"
+    assert result["model_parameters"]["ridge_lagged"]["strategy"] == "direct_multi_output"
     assert result["feature_plan"]["used_by_selected_model"] == ["Demand"]
 
 
@@ -201,7 +202,7 @@ def test_assisted_routes_require_login_and_ownership(alice, client, login):
     config.update(selected_features=["Demand"], confirmed=True, review_token=review.json()["review_token"])
     result = alice.post(f"{root}/forecast", json=config)
     assert result.status_code == 200, result.text
-    assert result.json()["selected_model"] == "ridge_lagged"
+    assert "ridge_lagged" in result.json()["combined_models"]
     assert result.json()["feature_plan"]["confirmed"]
     # Saved data, not browser cache, is the source of truth; updates require review.
     alice.patch(root, json={"semantic_model": {"Demand": {"type": "number", "role": "measure"}}})

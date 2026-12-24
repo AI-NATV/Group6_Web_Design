@@ -12,15 +12,18 @@ frontend/                 Plain HTML, CSS and JavaScript; no build step
   visualize.html          Chart builder and saved charts
   forecast.html           Forecast and its evaluation
   js/charts.js            All Chart.js drawing, tables, PNG and CSV export
+  js/assistant.js         Assistant panel
   js/ui.js                Header, dataset picker, messages, dialogs, formatting
   js/locales/             English and Vietnamese phrases
 backend/
   main.py                 App assembly, middleware, /health and static files
-  routers/                HTTP layer: auth, demo, datasets, visuals, forecast, feedback
+  routers/                HTTP layer: auth, demo, datasets, visuals, forecast, assistant, feedback
   services/csv_service.py       Parsing, validation and normalisation
   services/overview_service.py  KPIs, comparison, breakdowns and findings
   services/forecast_service.py  Models, back-testing, prediction range
   services/feature_service.py   Optional extra columns (lagged Ridge)
+  services/forecast_models.py   Theta and Ridge on history
+  services/assistant_service.py Suggested analyses and the optional chat (Claude API)
   services/sample_service.py    Synthetic sample data
   security.py             bcrypt, JWT, ownership checks
   rate_limit.py           In-memory request limits
@@ -75,31 +78,64 @@ On upload, `backend/services/csv_service.py` reads CSV cells, recognizes common 
 | Last value repeated (naive) | The benchmark every other method must beat |
 | Average of the last 7 | Smooths noise |
 | Damped Holt | Level and trend |
+| Theta | Smoothed level plus half of the linear trend, on season-adjusted values |
+| Ridge on history | Learns from the same slot in earlier seasons and recent averages; needs enough history |
 | Seasonal naive | Repeats the last season; needs a season length |
 | Holt-Winters | Level, trend and additive season; needs a season length |
-| Ridge (optional) | Lagged target and columns the user confirmed |
+| Holt-Winters on logarithms | For a season that grows with the level; needs a season length and positive values |
+| Ridge with other columns (optional) | Lagged target and columns the user confirmed |
 
-1. For a horizon of `h` periods, the last `3h` observations are set aside: two validation windows and one test window.
-2. Each method predicts both validation windows from earlier data only. The lowest mean absolute error (MAE) wins; ties favour the naive method.
-3. The winner is measured once on the test window. This result never changes the choice.
-4. The winner is refitted on the whole history and predicts the future.
+1. For a horizon of `h` periods, the last `h` observations are the test window. Before it come two to six validation windows of the same length; more history gives more windows (`validation_rounds()`).
+2. Each method predicts every validation window from earlier data only and is ranked by mean absolute error (MAE).
+3. The forecast is the average of the three best methods. If one method is already practically exact, it is used alone.
+4. That choice is measured once on the test window. This result never changes the choice.
+5. The chosen methods are refitted on the whole history and predict the future. A series that was never negative is not forecast below zero.
 
-The shaded range is built from the winner's validation errors to hold about 80% of the time; the page reports how often it held in the test window. With few errors to learn from it is a rough guide, not a guarantee.
+**Reliability** compares the error with the naive method over all validation windows and the test window. *Good*: at most 75% of the naive error and better in at least 70% of the windows. *Limited*: at most 95% and better in more than half. *Low*: everything else.
+
+**The shaded range** is built from the validation errors to hold about 80% of the time, separately for the near, middle and far part of the horizon. The page reports how often it held in the test window. With few errors to learn from it is a rough guide, not a guarantee.
 
 At least `max(40, max(20, 2 × season) + 3 × horizon)` different dates are needed. Complete daily data gets a season of 7 and complete monthly data with 60 or more months a season of 12; both can be changed. Irregular dates are counted in steps, and missing dates are not invented.
 
+### What the comparison showed
+
+The method was compared with the previous version (one winner, two validation windows) on 55 cases, each with up to six forecast origins. Error relative to repeating the last value; lower is better, 1.00 means no better.
+
+| Data | Previous | Now |
+|---|---|---|
+| All 55 cases | 0.79 | 0.77 |
+| Simulated sales with a season (35) | 0.71 | 0.68 |
+| Simulated series without a season (12) | 0.99 | 0.98 |
+| Real stock prices and volumes (8) | 0.87 | 0.85 |
+| How often the 80% range held | 78% | 81% |
+
+The gain is small. Data with a regular season can be forecast well; random series, such as prices, hardly at all, whatever the model. In the simulations a *good* label meant half the naive error on later data, while *limited* and *low* were about as wrong as the naive method. Gradient boosting was also tried and did not help. Most cases are simulated, so these numbers say little about a particular shop; the check on the user's own data matters more.
+
 Reference: [Forecasting: Principles and Practice](https://otexts.com/fpp3/).
 
-## Local feature assistant
+## Assistant
 
-This is an explainable rules/statistics assistant, **not an LLM**.
+The panel on every workspace page (`js/assistant.js`, `services/assistant_service.py`) has two parts.
+
+- **Suggestions** are rules, not AI. They look at the column types and offer up to six charts and forecasts that fit. They run through the normal endpoints and need no key.
+- **Typed questions** go to Claude through the server and are off until `ANTHROPIC_API_KEY` is set. Claude can call three functions: `summarize`, `show_chart` and `run_forecast`. The server runs them on the user's own dataset with the same code as the pages, so numbers come from the calculations and charts from Chart.js. Wrong arguments are returned to the model as an error it can correct.
+
+What is sent to the Claude API: the question and up to 12 earlier messages, column names, value ranges, category names, and the totals and forecast points returned by the functions. Rows, the file name and account details are not sent. If a category column holds personal names, those names are sent.
+
+Limits: 15 questions per 10 minutes per address, `ASSISTANT_DAILY_LIMIT` for the whole site, and a fixed number of model calls per question. The daily counter restarts with the server, so also set a spending limit in the Claude Console. If a safety filter declines a question, the API may retry it on another Claude model (`fallbacks`).
+
+The key stays on the server; the browser never sees it. Answers are shown as escaped plain text.
+
+## Extra columns in the forecast
+
+This review uses explainable rules and statistics, **not an LLM**.
 
 - The frontend now uses authenticated `POST /api/v1/datasets/{id}/feature-review` and `POST /api/v1/datasets/{id}/forecast`. Both enforce existing dataset ownership. The saved normalized dataset is authoritative, not the browser's cached rows.
-- Review accepts the forecast settings above **without observations**, plus optional `series_column` / `series_value`. It inspects only the initial training prefix (before both validation windows and test). It excludes likely identifiers/sensitive fields, future-outcome names, target copies, constants, nonnumeric fields and fields with over 20% missing/invalid numeric values. Up to 3 candidates are suggested by absolute lag-1 Pearson correlation ≥ 0.2. Other eligible numeric features remain selectable; correlation does not establish causation or guaranteed predictive usefulness.
+- Review accepts the forecast settings above **without observations**, plus optional `series_column` / `series_value`. It inspects only the initial training prefix (before all validation windows and the test window). It excludes likely identifiers/sensitive fields, future-outcome names, target copies, constants, nonnumeric fields and fields with over 20% missing/invalid numeric values. Up to 3 candidates are suggested by absolute lag-1 Pearson correlation ≥ 0.2. Other eligible numeric features remain selectable; correlation does not establish causation or guaranteed predictive usefulness.
 - Forecast accepts those settings plus `selected_features`, `confirmed: true`, and the returned `review_token`. Changing settings or updating the saved dataset invalidates the review. Empty selections require no confirmation and run only baselines. Feature review is limited to 100 columns, 50,000 rows and 8 selected numeric features.
 - Added candidate: **Ridge historical features**, fixed `alpha=1`, direct multi-output regression. Each training sample contains target lags 1/2/3/7, a trailing 7-observation target mean, and each selected feature's last observed value. It predicts the next **entire horizon** from that snapshot. It does not consume actual feature/target values from within that future horizon. Training labels must end within the current training prefix.
 - Median feature imputation and standardization are fitted independently on each prefix's supervised samples. The first prefix needs at least 12 such samples after lookback/horizon removal: `initial_train_count - horizon - 7 + 1 >= 12`. If too short, review disables extra features; baselines remain available. For duplicate dates, the explicit Sum/Mean rule applies to selected features as well; a partially missing feature group becomes missing, rather than a misleading partial sum.
-- Ridge competes on the same two chronological validation windows as the baselines. The selected model alone is evaluated against Naive on the untouched test window. A baseline may win, in which case the final forecast does **not** use the extra features. Do not repeatedly tune against the test score and still call it untouched.
+- Ridge competes on the same chronological validation windows as the other methods and is used only if it is among the best three. Otherwise the final forecast does **not** use the extra features. Do not repeatedly tune against the test score and still call it untouched.
 - Report insights include historical min/max, largest consecutive change, the 7-transition window with highest mean absolute change, and final predicted change versus the last actual. The high-change statistic is **not annualized financial volatility**, the forecast is not a guarantee, and the report makes no causal claims. Percentage change uses the absolute last actual value as denominator and is unavailable when zero.
 - The JSON report includes settings, results and these insights. Trained model objects are not stored.
 
@@ -126,10 +162,14 @@ The historical-snapshot assumption still requires human review: a row's date may
 | POST | `/forecast` | 200 | 400, 422 |
 | POST | `/api/v1/datasets/{id}/feature-review` | 200 | 400, 401, 403, 404, 422 |
 | POST | `/api/v1/datasets/{id}/forecast` | 200 (saves a run) | 400, 401, 403, 404, 422 |
+| GET | `/api/v1/datasets/{id}/assistant` (suggestions) | 200 | 401, 403, 404 |
+| POST | `/api/v1/datasets/{id}/assistant` (JSON `message`, `history`) | 200 | 401, 403, 404, 422, 429, 503 |
 | GET | `/api/v1/datasets/{id}/forecast-runs` | 200 | 401, 403, 404 |
 | GET / DELETE | `/api/v1/forecast-runs/{id}` | 200 / 204 | 401, 403, 404 |
 
 Sign-in (10 per minute), guest accounts and feedback (5 per 10 minutes) are limited per client address and answer 429 with `Retry-After`. The counters live in the memory of one server process.
+
+While the database cannot be reached, routes that need it answer 503 with `Retry-After`; `/health` and the pages still open. `/` redirects to the landing page.
 
 Every `/api/v1/datasets` and `/api/v1/visuals` route needs `Authorization: Bearer <token>` (401 without a valid token) and only works on the caller's own datasets (403 otherwise; admins may access all). `/health`, `/forecast` (stateless, stores nothing) and the static pages are public; the pages themselves redirect to `login.html` when nobody is signed in.
 
@@ -161,17 +201,30 @@ The same endpoint can be called from an API client by first signing in through `
 | Variable | Default | Meaning |
 |---|---|---|
 | `SECRET_KEY` | none, required | Signs login tokens |
-| `DATABASE_URL` | `sqlite:///./data/app.db` | SQLite or PostgreSQL |
+| `DATABASE_URL` | `sqlite:///./data/app.db` | SQLite or PostgreSQL (`postgres://` and `postgresql://` also work) |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | 30 | Length of a login |
 | `ALLOWED_ORIGINS` | local addresses | Allowed browser origins |
 | `MAX_FILE_SIZE_BYTES` | 10485760 | Upload limit |
 | `DEMO_ENABLED` | true | Guest accounts with sample data |
+| `ANTHROPIC_API_KEY` | none | Turns on typed questions in the assistant |
+| `ASSISTANT_MODEL` | `claude-opus-5-6` | Claude model that answers |
+| `ASSISTANT_DAILY_LIMIT` | 100 | Questions per day for the whole site |
+| `ASSISTANT_ENABLED` | off without a key | Set to `true` when signed in with `ant auth login` instead of a key |
 
 **Existing databases:** back up first, then run `alembic upgrade head`. If the database has no Alembic version table, do not stamp it blindly: check which migrations its schema already contains.
 
+## Deploy on Render
+
+`render.yaml` describes the service: *New > Blueprint* in Render, or copy its settings into an existing web service.
+
+- **Database:** set `DATABASE_URL` to a PostgreSQL address. Without it the app uses SQLite inside the container, which is erased on every restart; that is enough for the guest demo only. A free Render database [expires 30 days after creation](https://render.com/changelog/free-postgresql-instances-now-expire-after-30-days-previously-90), so an external one is the better choice.
+- **First visit:** a free web service sleeps after 15 minutes without visitors, and the next visit has to wait for it to start.
+- **Secrets:** enter `DATABASE_URL` and `ANTHROPIC_API_KEY` in Render, never in the repository.
+- `FORWARDED_ALLOW_IPS=*` makes the request limits see the visitor's address instead of Render's proxy. A visitor can fake that header, so the per-address limits only stop casual abuse.
+
 ## Browser check
 
-`scripts/check_browser.cjs` walks through every page in a separate Chromium: upload, cleaning, charts, forecast, then phone, tablet and desktop sizes in light and dark, English and Vietnamese. It needs Node 22+, the app running **on a disposable database**, and a Chromium started with `--headless=new --remote-debugging-port=9228 --user-data-dir=<empty folder>`:
+`scripts/check_browser.cjs` walks through every page in a separate Chromium: upload, cleaning, charts, forecast, assistant suggestions, then phone, tablet and desktop sizes in light and dark, English and Vietnamese. It needs Node 22+, the app running **on a disposable database**, and a Chromium started with `--headless=new --remote-debugging-port=9228 --user-data-dir=<empty folder>`:
 
 ```powershell
 node scripts/check_browser.cjs http://127.0.0.1:8000 9228
@@ -183,4 +236,5 @@ node scripts/check_browser.cjs http://127.0.0.1:8000 9228
 - Request limits are kept in memory, so they reset on restart and are not shared between several server processes.
 - Dataset rows are stored as JSON in one database row; this suits files up to the 10 MB limit, not large data.
 - One series is forecast at a time; holidays and other known future events are not modelled.
+- The assistant can be wrong. It sees totals, not rows, and answers about one dataset at a time.
 - Chart.js comes from a CDN. Without it the numbers are still shown in tables.

@@ -1,10 +1,11 @@
+import random
 from copy import deepcopy
 from datetime import date, timedelta
 
 import pytest
 
 from backend.models import ForecastRequest
-from backend.services.forecast_service import metrics, predict, run_forecast
+from backend.services.forecast_service import metrics, predict, run_forecast, validation_rounds
 
 
 
@@ -23,7 +24,10 @@ def test_real_forecast_is_sorted_and_has_disjoint_splits(client):
     assert response.status_code == 200, response.text
     result = response.json()
     assert result["frequency"] == "daily"
-    assert result["selected_model"] == "holt_damped"
+    assert result["selected_model"] == "combination"
+    assert len(result["combined_models"]) == 3 and "naive" not in result["combined_models"]
+    assert result["reliability"]["level"] == "high"
+    assert result["splits"]["validation_folds"] == len(result["comparison"][0]["folds"]) == 5
     split = result["splits"]
     assert split["initial_train_end"] < split["validation_start"] <= split["validation_end"] < split["test_start"]
     assert len(result["backtest"]) == len(result["forecast"]) == 7
@@ -163,3 +167,39 @@ def test_upload_to_forecast_uses_normalized_currency(client, alice):
     response = client.post("/forecast", json=body)
     assert response.status_code == 200, response.text
     assert response.json()["history"][0]["actual"] == 100.125
+
+
+def test_more_history_gives_more_validation_rounds_but_never_the_test_window():
+    assert validation_rounds(41, 7, 0) == 2  # the minimum history keeps the minimum of two rounds
+    assert validation_rounds(100, 7, 7) == 5
+    assert validation_rounds(200, 7, 7) == 6
+    for count, horizon, season in ((41, 7, 0), (90, 14, 7), (500, 30, 7), (400, 7, 12)):
+        rounds = validation_rounds(count, horizon, season)
+        assert 2 <= rounds <= 6
+        assert count - (rounds + 1) * horizon >= 20
+
+
+def test_extra_methods_follow_a_trend_with_a_season():
+    values = [100 + index + [0, 5, 10, 40, 10, 5, 0][index % 7] for index in range(140)]
+    actual = [100 + index + [0, 5, 10, 40, 10, 5, 0][index % 7] for index in range(140, 154)]
+    for name, tolerance in (("ridge_history", 4), ("holt_winters_log", 6), ("theta", 9)):
+        assert metrics(actual, predict(name, values, 14, 7)[0])["mae"] < tolerance, name
+
+
+def test_random_walk_is_reported_as_unreliable():
+    generator, value = random.Random(5), 1000.0
+    body = payload(count=300)
+    for point in body["observations"]:
+        value += generator.gauss(0, 10)
+        point["value"] = value
+    result = run_forecast(ForecastRequest(**body))
+    assert result["reliability"]["level"] in ("low", "medium")
+    assert result["reliability"]["error_vs_naive"] > 0.75
+
+
+def test_forecast_and_range_of_sales_never_drop_below_zero():
+    body = payload(count=120)
+    for index, point in enumerate(body["observations"]):
+        point["value"] = max(0, 60 - index)
+    result = run_forecast(ForecastRequest(**body))
+    assert all(point["predicted"] >= 0 and point["lower"] >= 0 for point in result["forecast"])

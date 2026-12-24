@@ -131,7 +131,8 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const count = (selector) => evaluate(`document.querySelectorAll('${selector} tbody tr').length`);
     await run();
     assert.equal(await count("#forecastTable"), 7);
-    assert.equal(await count("#forecastComparison"), 5);
+    assert.equal(await count("#forecastComparison"), 9, "Eight methods and the average of the best three");
+    assert.match(await evaluate("document.getElementById('forecastReliability').textContent"), /^Reliability: good/);
     assert.equal(await count("#backtestTable"), 7);
     assert.equal(await evaluate("document.querySelectorAll('#forecastSummary > div').length"), 3);
     const chartLoaded = await evaluate("typeof Chart !== 'undefined'");
@@ -147,7 +148,7 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     assert.equal(await evaluate("document.getElementById('runForecast').disabled"), true);
     await evaluate("document.getElementById('confirmFeatures').click()");
     await run();
-    assert.equal(await count("#forecastComparison"), 6);
+    assert.equal(await count("#forecastComparison"), 10);
     assert.match(await evaluate("document.getElementById('forecastFeaturePlan').textContent"), /Demand/);
     const report = await evaluate(`(async () => {
       const originalUrl = URL.createObjectURL, originalClick = HTMLAnchorElement.prototype.click;
@@ -184,6 +185,25 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     await set("forecastSeriesColumn", "Product");
     assert.equal(await evaluate("document.getElementById('forecastSeriesValue').value"), '"A"');
 
+    // ---------- assistant: suggestions work without an AI key ----------
+    await evaluate("AppState.createSample()");
+    await open("overview", "document.querySelectorAll('#kpis .kpi').length > 0 && !!document.getElementById('chatOpen')");
+    await evaluate("document.getElementById('chatOpen').click()");
+    await until("document.querySelectorAll('.chat-suggestion').length === 6");
+    const suggest = async (icon, done) => { await evaluate(`document.querySelector('.chat-suggestion use[href$="#${icon}"]').closest('button').click()`); await until(done); };
+    await suggest("hbar", "document.querySelectorAll('.chat-result canvas').length === 1");
+    await suggest("forecast", "document.querySelectorAll('.chat-result canvas').length === 2 && !!document.querySelector('.chat-result a[href*=\"run=\"]')");
+    assert.match(await evaluate("document.getElementById('chatLog').textContent"), /Reliability: /);
+    await evaluate("document.querySelector('[data-save-chart]').click()");
+    await until("AppState.read().dashboard.length === 1");
+    // The conversation survives a page change, and the forecast opens on its own page.
+    await open("forecast", "!document.getElementById('forecastApp').hidden");
+    await evaluate("document.getElementById('chatOpen').click()");
+    await until("document.querySelectorAll('.chat-result canvas').length === 2");
+    const link = await evaluate("document.querySelector('.chat-result a').getAttribute('href')");
+    await send("Page.navigate", { url: `${appUrl}/app/${link}` });
+    await until("location.search.startsWith('?run=') && !document.getElementById('forecastResults').hidden");
+
     // ---------- every page: phone and desktop, light and dark, English and Vietnamese ----------
     fs.mkdirSync(path.resolve(".tmp-browser-check"), { recursive: true });
     await evaluate("AppState.createSample()");
@@ -206,6 +226,18 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         assert.deepEqual(outside, [], `Sticks out of its card: ${label}`);
         const narrow = await evaluate("[...document.querySelectorAll('.chart-wrap canvas')].filter((canvas) => Chart.getChart(canvas) && canvas.offsetWidth < canvas.parentElement.clientWidth * 0.9).map((canvas) => canvas.id)");
         assert.deepEqual(narrow, [], `Chart does not fill its card: ${label}`);
+        if (page === "overview") {
+          await evaluate("document.getElementById('chatOpen').click()");
+          await until("document.querySelectorAll('.chat-suggestion').length > 0");
+          await evaluate("document.querySelector('.chat-suggestion').click()");
+          await until("!!Chart.getChart(document.querySelector('.chat-result canvas'))");
+          await noOverflow(`assistant, ${label}`);
+          assert.equal(await evaluate("document.getElementById('chatPanel').getBoundingClientRect().left >= 0 && [...document.querySelectorAll('#chatPanel button, #chatPanel canvas')].every((element) => element.getBoundingClientRect().right <= innerWidth)"), true, `Assistant fits: ${label}`);
+          await pause(500);
+          const chat = await send("Page.captureScreenshot", { format: "png" });
+          fs.writeFileSync(path.resolve(`.tmp-browser-check/assistant-${width}-${theme}-${language}.png`), Buffer.from(chat.data, "base64"));
+          await evaluate("document.getElementById('chatClear').click(); document.getElementById('chatClose').click()");
+        }
         const { cssContentSize } = await send("Page.getLayoutMetrics");
         const shot = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: cssContentSize.width, height: cssContentSize.height, scale: 1 } });
         fs.writeFileSync(path.resolve(`.tmp-browser-check/${page}-${width}-${theme}-${language}.png`), Buffer.from(shot.data, "base64"));

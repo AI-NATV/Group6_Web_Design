@@ -48,6 +48,7 @@ const Auth = (() => {
     try {
       sessionStorage.removeItem(TOKEN_KEY);
       sessionStorage.removeItem(USER_KEY);
+      sessionStorage.removeItem("revenue-analytics-assistant-v1"); // the conversation, see assistant.js
     } catch {
       // Nothing stored.
     }
