@@ -1,7 +1,7 @@
-"""Suggested analyses, and an optional chat in which Claude picks and runs them.
+"""Suggested analyses, and an optional chat in which an AI model (Claude or Gemini) picks and runs them.
 
 Suggestions are plain rules over the column types, so they need no API key.
-In the chat, Claude sees column names, category names, totals and results,
+In the chat, the model sees column names, category names, totals and results,
 never the rows themselves, and can only call the three functions defined below.
 """
 
@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from backend import config
 from backend.db_models import VisualCreate
 from backend.models import AssistedForecastRequest
+from backend.services import gemini_client
 from backend.services.forecast_service import ForecastValidationError
 from backend.services.overview_service import ROWS, OverviewError, aggregation_for, build_overview, classify_columns
 
@@ -225,7 +226,7 @@ def chart_points(dataset, visual: VisualCreate) -> list[dict]:
 
 
 def build_tools(dataset, save_forecast: Callable[[AssistedForecastRequest], dict], results: list[dict]) -> list:
-    """The functions Claude may call. Whatever should appear under the answer is added to results."""
+    """The functions the model may call. Whatever should appear under the answer is added to results."""
 
     @beta_tool
     def summarize(measure: str = "", category: str = "", category_value: str = "", start: str = "", end: str = "") -> str:
@@ -327,41 +328,61 @@ def build_tools(dataset, save_forecast: Callable[[AssistedForecastRequest], dict
 
 # ---------- the conversation ----------
 
+PROBLEMS = {  # message for the user and HTTP status
+    "limit": ("The assistant has reached its usage limit. Please try again later.", 429),
+    "setup": ("The assistant is not set up correctly on this server.", 503),
+    "declined": ("The assistant cannot help with that question.", 422),
+    "failed": ("The assistant could not answer. Please try again.", 503),
+}
+
+
 def make_client() -> anthropic.Anthropic:
     return anthropic.Anthropic(timeout=60, max_retries=1)
 
 
-def answer(dataset, message: str, history: list[dict], save_forecast: Callable[[AssistedForecastRequest], dict]) -> dict:
-    """One question: Claude may call the tools a few times, then answers in plain text."""
-
-    results: list[dict] = []
-    messages = [{"role": "user", "content": f"<dataset>{_text(describe(dataset))}</dataset>"}, *history,
-                {"role": "user", "content": message}]
+def _ask_claude(messages: list[dict], tools: list) -> str:
     # If a safety filter declines a harmless question, the API retries it on another model. Haiku has no such option.
     extra = {} if "haiku" in config.ASSISTANT_MODEL else {"fallbacks": "default", "betas": ["server-side-fallback-2026-07-01"]}
     try:
         with make_client() as client:
             final = client.beta.messages.tool_runner(
                 model=config.ASSISTANT_MODEL, max_tokens=8000, system=INSTRUCTIONS, messages=messages,
-                tools=build_tools(dataset, save_forecast, results), max_iterations=MAX_REQUESTS,
+                tools=tools, max_iterations=MAX_REQUESTS,
                 output_config={"effort": "low"}, cache_control={"type": "ephemeral"}, thread=False, **extra,
             ).until_done()
     except anthropic.RateLimitError as error:
-        raise AssistantError("The assistant is busy. Please try again in a minute.", 429) from error
+        raise AssistantError(*PROBLEMS["limit"]) from error
     except (anthropic.AuthenticationError, anthropic.PermissionDeniedError, anthropic.NotFoundError) as error:
         logger.error("Assistant is misconfigured: %s", type(error).__name__)
-        raise AssistantError("The assistant is not set up correctly on this server.") from error
+        raise AssistantError(*PROBLEMS["setup"]) from error
     except anthropic.APIStatusError as error:
         logger.error("Assistant request failed: status %s, request %s", error.status_code, error.request_id)
-        raise AssistantError("The assistant could not answer. Please try again.") from error
+        raise AssistantError(*PROBLEMS["failed"]) from error
     except anthropic.APIConnectionError as error:
-        raise AssistantError("The assistant could not be reached. Please try again.") from error
+        raise AssistantError(*PROBLEMS["failed"]) from error
     except anthropic.AnthropicError as error:  # for example no credentials at all
         logger.error("Assistant is misconfigured: %s", type(error).__name__)
-        raise AssistantError("The assistant is not set up correctly on this server.") from error
+        raise AssistantError(*PROBLEMS["setup"]) from error
     if final.stop_reason == "refusal":
-        raise AssistantError("The assistant cannot help with that question.", 422)
-    text = "\n".join(block.text for block in final.content if block.type == "text").strip()
+        raise AssistantError(*PROBLEMS["declined"])
+    return "\n".join(block.text for block in final.content if block.type == "text").strip()
+
+
+def _ask_gemini(messages: list[dict], tools: list) -> str:
+    try:
+        return gemini_client.converse(config.GEMINI_API_KEY, config.ASSISTANT_MODEL, INSTRUCTIONS, messages, tools, MAX_REQUESTS)
+    except gemini_client.GeminiError as error:
+        raise AssistantError(*PROBLEMS[error.kind]) from error
+
+
+def answer(dataset, message: str, history: list[dict], save_forecast: Callable[[AssistedForecastRequest], dict]) -> dict:
+    """One question: the model may call the tools a few times, then answers in plain text."""
+
+    results: list[dict] = []
+    messages = [{"role": "user", "content": f"<dataset>{_text(describe(dataset))}</dataset>"}, *history,
+                {"role": "user", "content": message}]
+    ask = _ask_gemini if config.ASSISTANT_PROVIDER == "gemini" else _ask_claude
+    text = ask(messages, build_tools(dataset, save_forecast, results))
     if not text and not results:
         raise AssistantError("The assistant could not finish this question. Try a more specific one.")
     return {"reply": text, "results": results}

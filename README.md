@@ -12,7 +12,7 @@ Turn a sales CSV into a dashboard, custom charts and a tested forecast. For smal
 - **Data:** drag-and-drop upload; dates, currencies and percentages are recognised; quality score and one-click cleaning.
 - **Charts:** seven chart types with a live preview, suggested charts, and PNG or CSV export.
 - **Forecast:** up to nine methods compete on past data and the best three are averaged; the result shows its typical error, a likely range and how far to trust it.
-- **Assistant:** suggests charts and forecasts that fit the data. With a Claude API key it also answers typed questions and draws the result.
+- **Assistant:** suggests charts and forecasts that fit the data. With a Gemini (free tier) or Claude API key it also answers typed questions and draws the result.
 - **Everywhere:** English and Vietnamese, light and dark, phone to desktop, and a guest mode with sample data.
 
 ![Forecast page](docs/images/forecast.webp)
@@ -25,7 +25,7 @@ Turn a sales CSV into a dashboard, custom charts and a tested forecast. For smal
 |---|---|
 | Backend | Python, FastAPI, SQLModel, Alembic, SQLite or PostgreSQL |
 | Analysis | pandas, NumPy, scikit-learn |
-| Assistant | Claude API with function calling (optional) |
+| Assistant | Gemini or Claude API with function calling (optional) |
 | Frontend | HTML, CSS and JavaScript without a framework, Chart.js |
 | Security | bcrypt, JWT, per-user data access, request limits |
 | Quality | pytest, a browser check, GitHub Actions |
@@ -47,7 +47,7 @@ Open <http://127.0.0.1:8000/app/login.html> and choose **Try it with sample data
 
 A new `SECRET_KEY` signs everyone out, so keep one value for a real deployment.
 
-To turn on typed questions, set `ANTHROPIC_API_KEY` (or run `ant auth login` and set `ASSISTANT_ENABLED=true`, [ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)) before starting. Everything else works without it. Hosting is described in the [technical notes](docs/TECHNICAL.md#deploy-on-render).
+To turn on typed questions, set `GEMINI_API_KEY` (free tier, from [Google AI Studio](https://aistudio.google.com/apikey)) or `ANTHROPIC_API_KEY` (or run `ant auth login` and set `ASSISTANT_ENABLED=true`, [ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)) before starting. Everything else works without it. Hosting is described in the [technical notes](docs/TECHNICAL.md#deploy-on-render).
 
 ## Test
 

@@ -14,7 +14,7 @@ services:
         generateValue: true
       - key: DATABASE_URL # empty = SQLite, erased on every restart
         sync: false
-      - key: ANTHROPIC_API_KEY # optional, for typed questions
+      - key: GEMINI_API_KEY # optional, for typed questions (free tier)
         sync: false
       - key: ALLOWED_ORIGINS
         value: https://revenue-analytics.onrender.com

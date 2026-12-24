@@ -1,6 +1,6 @@
 /* The assistant panel, on every workspace page.
  * Suggestions come from rules on the server and run through the normal endpoints, so they
- * work without an AI key. Typed questions go to Claude through our server, which holds the key. */
+ * work without an AI key. Typed questions go to an AI model through our server, which holds the key. */
 const Assistant = (() => {
   const KEY = "revenue-analytics-assistant-v1"; // cleared on log out, see auth.js
   const MAX_ENTRIES = 24;
@@ -173,7 +173,7 @@ const Assistant = (() => {
 
   function footer() {
     el("chatFoot").innerHTML = info.enabled
-      ? `<form id="chatForm"><label class="sr-only" for="chatInput">${escape(t("chat.placeholder"))}</label><textarea id="chatInput" rows="2" maxlength="1000" placeholder="${escape(t("chat.placeholder"))}"></textarea><button id="chatSend" type="submit">${escape(t("chat.send"))}</button></form><p class="muted small">${escape(t("chat.privacy"))}</p>`
+      ? `<form id="chatForm"><label class="sr-only" for="chatInput">${escape(t("chat.placeholder"))}</label><textarea id="chatInput" rows="2" maxlength="1000" placeholder="${escape(t("chat.placeholder"))}"></textarea><button id="chatSend" type="submit">${escape(t("chat.send"))}</button></form><p class="muted small">${escape(t(`chat.privacy.${info.provider}`))}</p>`
       : `<p class="muted small">${escape(t("chat.off"))}</p>`;
     if (!info.enabled) return;
     el("chatForm").addEventListener("submit", ask);

@@ -23,7 +23,8 @@ backend/
   services/forecast_service.py  Models, back-testing, prediction range
   services/feature_service.py   Optional extra columns (lagged Ridge)
   services/forecast_models.py   Theta and Ridge on history
-  services/assistant_service.py Suggested analyses and the optional chat (Claude API)
+  services/assistant_service.py Suggested analyses and the optional chat
+  services/gemini_client.py    The chat loop for the Gemini API
   services/sample_service.py    Synthetic sample data
   security.py             bcrypt, JWT, ownership checks
   rate_limit.py           In-memory request limits
@@ -118,11 +119,11 @@ Reference: [Forecasting: Principles and Practice](https://otexts.com/fpp3/).
 The panel on every workspace page (`js/assistant.js`, `services/assistant_service.py`) has two parts.
 
 - **Suggestions** are rules, not AI. They look at the column types and offer up to six charts and forecasts that fit. They run through the normal endpoints and need no key.
-- **Typed questions** go to Claude through the server and are off until `ANTHROPIC_API_KEY` is set. Claude can call three functions: `summarize`, `show_chart` and `run_forecast`. The server runs them on the user's own dataset with the same code as the pages, so numbers come from the calculations and charts from Chart.js. Wrong arguments are returned to the model as an error it can correct.
+- **Typed questions** go to an AI model through the server and are off until a key is set: `GEMINI_API_KEY` (Google, has a free tier) or `ANTHROPIC_API_KEY` (Claude, paid). With both, Claude is used unless `ASSISTANT_PROVIDER` says otherwise. The model can call three functions: `summarize`, `show_chart` and `run_forecast`. The server runs them on the user's own dataset with the same code as the pages, so numbers come from the calculations and charts from Chart.js. Wrong arguments are returned to the model as an error it can correct.
 
-What is sent to the Claude API: the question and up to 12 earlier messages, column names, value ranges, category names, and the totals and forecast points returned by the functions. Rows, the file name and account details are not sent. If a category column holds personal names, those names are sent.
+What is sent to the provider: the question and up to 12 earlier messages, column names, value ranges, category names, and the totals and forecast points returned by the functions. Rows, the file name and account details are not sent. On the free Gemini tier Google [may review what is sent and use it to improve its products](https://aistudio.google.com/docs/terms), and its terms allow only the paid tier for apps offered to users in the EEA, Switzerland and the UK; the page shows a matching note under the question box. If a category column holds personal names, those names are sent.
 
-Limits: 15 questions per 10 minutes per address, `ASSISTANT_DAILY_LIMIT` for the whole site, and a fixed number of model calls per question. The daily counter restarts with the server, so also set a spending limit in the Claude Console. If a safety filter declines a question, the API may retry it on another Claude model (`fallbacks`).
+Limits: 15 questions per 10 minutes per address, `ASSISTANT_DAILY_LIMIT` for the whole site, and a fixed number of model calls per question. The daily counter restarts with the server, so with a paid key also set a spending limit at the provider. One question takes several requests, and the free Gemini quota is counted in requests; Google shows it in AI Studio. With Claude, if a safety filter declines a question, the API may retry it on another Claude model (`fallbacks`).
 
 The key stays on the server; the browser never sees it. Answers are shown as escaped plain text.
 
@@ -206,8 +207,10 @@ The same endpoint can be called from an API client by first signing in through `
 | `ALLOWED_ORIGINS` | local addresses | Allowed browser origins |
 | `MAX_FILE_SIZE_BYTES` | 10485760 | Upload limit |
 | `DEMO_ENABLED` | true | Guest accounts with sample data |
-| `ANTHROPIC_API_KEY` | none | Turns on typed questions in the assistant |
-| `ASSISTANT_MODEL` | `claude-opus-5-6` | Claude model that answers |
+| `GEMINI_API_KEY` | none | Turns on typed questions, answered by Gemini |
+| `ANTHROPIC_API_KEY` | none | Turns on typed questions, answered by Claude |
+| `ASSISTANT_PROVIDER` | the one with a key | `claude` or `gemini` when both keys are set |
+| `ASSISTANT_MODEL` | `claude-opus-5-6` or `gemini-3.5-flash-lite` | Model that answers |
 | `ASSISTANT_DAILY_LIMIT` | 100 | Questions per day for the whole site |
 | `ASSISTANT_ENABLED` | off without a key | Set to `true` when signed in with `ant auth login` instead of a key |
 
@@ -219,7 +222,7 @@ The same endpoint can be called from an API client by first signing in through `
 
 - **Database:** set `DATABASE_URL` to a PostgreSQL address. Without it the app uses SQLite inside the container, which is erased on every restart; that is enough for the guest demo only. A free Render database [expires 30 days after creation](https://render.com/changelog/free-postgresql-instances-now-expire-after-30-days-previously-90), so an external one is the better choice.
 - **First visit:** a free web service sleeps after 15 minutes without visitors, and the next visit has to wait for it to start.
-- **Secrets:** enter `DATABASE_URL` and `ANTHROPIC_API_KEY` in Render, never in the repository.
+- **Secrets:** enter `DATABASE_URL` and `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` in Render, never in the repository.
 - `FORWARDED_ALLOW_IPS=*` makes the request limits see the visitor's address instead of Render's proxy. A visitor can fake that header, so the per-address limits only stop casual abuse.
 
 ## Browser check

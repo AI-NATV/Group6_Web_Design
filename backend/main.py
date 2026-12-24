@@ -49,7 +49,7 @@ app = FastAPI(
         {"name": "datasets", "description": "Upload CSV files and manage the saved datasets."},
         {"name": "visuals", "description": "Charts saved on a dataset's dashboard."},
         {"name": "forecast", "description": "Owner-checked feature review and saved forecasts on datasets, plus the legacy stateless baseline endpoint."},
-        {"name": "assistant", "description": "Suggested analyses, and an optional chat that runs them (Claude API)."},
+        {"name": "assistant", "description": "Suggested analyses, and an optional chat that runs them (Claude or Gemini API)."},
         {"name": "feedback", "description": "Public feedback submissions and administrator-only review."},
         {"name": "health", "description": "Service status."},
     ],

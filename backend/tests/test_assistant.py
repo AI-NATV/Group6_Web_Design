@@ -1,14 +1,15 @@
-"""The assistant with the real Claude SDK, but a fake network: no request leaves the machine."""
+"""The assistant with a fake network: no request leaves the machine."""
 
 import json
 
 import anthropic
+import httpx
 import httpx2
 import pytest
 
 from backend import config, rate_limit
 from backend.db_models import Role
-from backend.services import assistant_service
+from backend.services import assistant_service, gemini_client
 
 DATASETS = "/api/v1/datasets"
 
@@ -36,7 +37,7 @@ def claude(monkeypatch):
                 "stop_reason": "tool_use" if calls else "end_turn", "stop_sequence": None,
                 "usage": {"input_tokens": 1, "output_tokens": 1}})
 
-        monkeypatch.setattr(config, "ASSISTANT_ENABLED", True)
+        monkeypatch.setattr(config, "ASSISTANT_PROVIDER", "claude")
         monkeypatch.setattr(assistant_service, "make_client", lambda: anthropic.Anthropic(
             api_key="test", max_retries=0, http_client=anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(handler))))
         return requests
@@ -148,3 +149,88 @@ def test_daily_limit_covers_the_whole_site(alice, dataset_id, claude, monkeypatc
     monkeypatch.setattr(rate_limit.assistant_daily_limit, "limit", 1)
     ask = lambda: alice.post(f"{DATASETS}/{dataset_id}/assistant", json={"message": "Hi"}).status_code
     assert [ask(), ask()] == [200, 429]
+
+
+# ---------- Gemini ----------
+
+@pytest.fixture
+def gemini(monkeypatch):
+    """gemini(reply, ...) scripts the answers: a list of parts, or (status, body). Returns the requests received."""
+
+    def script(*replies):
+        requests, queue = [], iter(replies)
+
+        def handler(request):
+            assert request.headers["x-goog-api-key"] == "secret-key" and "secret-key" not in str(request.url)
+            requests.append(json.loads(request.content))
+            reply = next(queue)
+            if isinstance(reply, tuple):
+                return httpx.Response(reply[0], json=reply[1])
+            return httpx.Response(200, json={"candidates": [{"content": {"role": "model", "parts": reply}, "finishReason": "STOP"}]})
+
+        monkeypatch.setattr(config, "ASSISTANT_PROVIDER", "gemini")
+        monkeypatch.setattr(config, "ASSISTANT_MODEL", "gemini-3.5-flash-lite")
+        monkeypatch.setattr(config, "GEMINI_API_KEY", "secret-key")
+        monkeypatch.setattr(gemini_client, "RETRY_PAUSE", 0)
+        monkeypatch.setattr(gemini_client, "make_client", lambda: httpx.Client(transport=httpx.MockTransport(handler)))
+        return requests
+    return script
+
+
+def gemini_call(name, **arguments):
+    return {"functionCall": {"id": f"id-{name}", "name": name, "args": arguments}, "thoughtSignature": "c2lnbmF0dXJl"}
+
+
+def test_gemini_runs_the_same_tools(alice, dataset_id, gemini):
+    turn = [gemini_call("show_chart", chart_type="hbar", measure="revenue", group_by="region", aggregation="sum"),
+            gemini_call("run_forecast", measure="revenue", periods=7)]
+    requests = gemini(turn, [{"text": "thinking", "thought": True}, {"text": "South leads."}])
+    assert alice.get(f"{DATASETS}/{dataset_id}/assistant").json()["provider"] == "gemini"
+    body = alice.post(f"{DATASETS}/{dataset_id}/assistant", json={
+        "message": "Best region?", "history": [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello"}]}).json()
+    assert body["reply"] == "South leads."
+    assert [item["type"] for item in body["results"]] == ["chart", "forecast"]
+    first, second = requests
+    assert [content["role"] for content in first["contents"]] == ["user", "model", "user"]
+    assert [tool["name"] for tool in first["tools"][0]["functionDeclarations"]] == ["summarize", "show_chart", "run_forecast"]
+    assert second["contents"][3] == {"role": "model", "parts": turn}  # sent back unchanged, signatures included
+    responses = [part["functionResponse"] for part in second["contents"][4]["parts"]]
+    assert [item["id"] for item in responses] == ["id-show_chart", "id-run_forecast"]
+    assert len(json.loads(responses[0]["response"]["output"])["points"]) == 3
+
+
+def test_gemini_gets_mistakes_back_and_stops_in_time(alice, dataset_id, gemini):
+    wrong = [gemini_call("show_chart", chart_type="pie3d", measure="revenue", group_by="region", aggregation="sum"),
+             gemini_call("delete_everything"), gemini_call("run_forecast", measure="region")]
+    requests = gemini(wrong, *[[gemini_call("summarize")]] * 20)
+    assert alice.post(f"{DATASETS}/{dataset_id}/assistant", json={"message": "Go"}).status_code == 503
+    assert all("error" in part["functionResponse"]["response"] for part in requests[1]["contents"][-1]["parts"])
+    assert len(requests) == assistant_service.MAX_REQUESTS
+
+
+@pytest.mark.parametrize("reply, status, calls", [
+    ((429, {"error": {"status": "RESOURCE_EXHAUSTED", "message": "private"}}), 429, 1),
+    ((400, {"error": {"status": "INVALID_ARGUMENT", "message": "private", "details": [{"reason": "API_KEY_INVALID"}]}}), 503, 1),
+    ((503, {"error": {"status": "UNAVAILABLE", "message": "private"}}), 503, 2),
+    ((200, {"promptFeedback": {"blockReason": "SAFETY"}}), 422, 1),
+    ((200, {"candidates": [{"finishReason": "MAX_TOKENS"}]}), 503, 1),
+])
+def test_gemini_errors_are_readable_and_reveal_nothing(alice, dataset_id, gemini, reply, status, calls):
+    requests = gemini(reply, reply)
+    response = alice.post(f"{DATASETS}/{dataset_id}/assistant", json={"message": "Hi"})
+    assert response.status_code == status and len(requests) == calls
+    assert "private" not in response.text and "secret-key" not in response.text
+
+
+@pytest.mark.parametrize("environment, provider", [
+    ({}, ""),
+    ({"GEMINI_API_KEY": "g"}, "gemini"),
+    ({"GEMINI_API_KEY": "g", "ANTHROPIC_API_KEY": "a"}, "claude"),
+    ({"GEMINI_API_KEY": "g", "ANTHROPIC_API_KEY": "a", "ASSISTANT_PROVIDER": "Gemini"}, "gemini"),
+    ({"ANTHROPIC_API_KEY": "a", "ASSISTANT_PROVIDER": "gemini"}, ""),
+])
+def test_provider_follows_the_keys(monkeypatch, environment, provider):
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(config, "GEMINI_API_KEY", environment.get("GEMINI_API_KEY", ""))
+    assert config._assistant_provider() == provider

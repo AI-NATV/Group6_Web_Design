@@ -2,7 +2,7 @@ import os
 
 # Point the app at an in-memory database before it is imported, so no test can touch data/app.db.
 os.environ["DATABASE_URL"] = "sqlite://"
-for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ASSISTANT_ENABLED"):
+for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ASSISTANT_ENABLED", "ASSISTANT_PROVIDER", "ASSISTANT_MODEL", "GEMINI_API_KEY"):
     os.environ.pop(name, None)  # tests never call the real API
 os.environ["SECRET_KEY"] = "test-only-secret-key-not-for-production-use"
 

@@ -28,6 +28,7 @@ class ChatQuestion(BaseModel):
 
 class AssistantInfo(BaseModel):
     enabled: bool  # False: no API key on this server, only the suggestions work
+    provider: str  # "claude", "gemini" or "": the page tells the user where questions are sent
     suggestions: list[dict[str, Any]]
 
 
@@ -40,14 +41,15 @@ class ChatAnswer(BaseModel):
             summary="Analyses that fit this dataset, and whether the chat is available")
 def read_assistant(dataset_id: int, session: SessionDep, user: CurrentUser) -> AssistantInfo:
     dataset = get_owned_dataset(session, dataset_id, user)
-    return AssistantInfo(enabled=config.ASSISTANT_ENABLED, suggestions=assistant_service.suggestions(dataset))
+    return AssistantInfo(enabled=bool(config.ASSISTANT_PROVIDER), provider=config.ASSISTANT_PROVIDER,
+                         suggestions=assistant_service.suggestions(dataset))
 
 
 @router.post("/{dataset_id}/assistant", response_model=ChatAnswer, summary="Ask a question about this dataset",
              responses={**NOT_FOUND, 429: {"description": "Too many questions"}, 503: {"description": "Chat not available"}})
 def ask_assistant(dataset_id: int, question: ChatQuestion, request: Request, session: SessionDep, user: CurrentUser) -> ChatAnswer:
     dataset = get_owned_dataset(session, dataset_id, user)
-    if not config.ASSISTANT_ENABLED:
+    if not config.ASSISTANT_PROVIDER:
         raise HTTPException(status_code=503, detail="The chat is not available on this server.")
     assistant_limit(request)
     assistant_daily_limit(request)
