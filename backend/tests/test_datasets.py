@@ -141,7 +141,7 @@ def test_visual_date_filter_requires_unique_iso_dates(alice):
 @pytest.mark.parametrize("body", [
     {"chart_type": "bar", "fields": {"x": "revenue", "y": "revenue"}},
     {"chart_type": "scatter", "fields": {"dimension": "region", "measure": "revenue"}},
-    {"chart_type": "area", "fields": {"dimension": "region", "measure": "revenue"}},
+    {"chart_type": "radar", "fields": {"dimension": "region", "measure": "revenue"}},
     {**BAR, "aggregation": "median"},
     {"chart_type": "bar", "fields": {"dimension": " ", "measure": "revenue"}},
 ])

@@ -52,7 +52,7 @@ def check_schema() -> None:
         if missing:
             raise RuntimeError(
                 f"Table {table.name!r} is missing column(s) {', '.join(missing)}: the database was created by an "
-                "older version of the app. In development, delete data/app.db and restart; otherwise migrate it."
+                "older version of the app. Back it up, then run: alembic upgrade head"
             )
 
 

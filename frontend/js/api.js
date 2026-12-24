@@ -49,6 +49,7 @@ const Api = (() => {
     // OAuth2 password flow: the login is a form. The field must be named "username", but it carries the email address.
     login: (email, password) => request(LOGIN_PATH, { method: "POST", body: new URLSearchParams({ username: email, password }) }),
     register: (email, password) => request("/api/v1/register", json("POST", { email, password })),
+    startDemo: () => request("/api/v1/demo", { method: "POST" }),
     me: () => request("/api/v1/me"),
     // Datasets and their dashboard visuals are stored in the server database.
     listDatasets: () => request("/api/v1/datasets?limit=100"),
@@ -58,13 +59,17 @@ const Api = (() => {
       body.append("file", file);
       return request("/api/v1/datasets", { method: "POST", body });
     },
+    createSampleDataset: () => request("/api/v1/datasets/sample", { method: "POST" }),
+    overview: (id, filters = {}) => {
+      const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== null && value !== undefined && value !== ""));
+      return request(`/api/v1/datasets/${encodeURIComponent(id)}/overview?${query}`);
+    },
     updateDataset: (id, changes) => request(`/api/v1/datasets/${encodeURIComponent(id)}`, json("PATCH", changes)),
     deleteDataset: (id) => request(`/api/v1/datasets/${encodeURIComponent(id)}`, { method: "DELETE" }),
     listVisuals: (datasetId) => request(`/api/v1/datasets/${encodeURIComponent(datasetId)}/visuals`),
     createVisual: (datasetId, visual) => request(`/api/v1/datasets/${encodeURIComponent(datasetId)}/visuals`, json("POST", visual)),
     moveVisual: (id, position) => request(`/api/v1/visuals/${encodeURIComponent(id)}`, json("PATCH", { position })),
     deleteVisual: (id) => request(`/api/v1/visuals/${encodeURIComponent(id)}`, { method: "DELETE" }),
-    forecast: (payload) => request("/forecast", json("POST", payload)),
     reviewFeatures: (datasetId, payload) => request(`/api/v1/datasets/${encodeURIComponent(datasetId)}/feature-review`, json("POST", payload)),
     forecastDataset: (datasetId, payload) => request(`/api/v1/datasets/${encodeURIComponent(datasetId)}/forecast`, json("POST", payload)),
     listForecastRuns: (datasetId) => request(`/api/v1/datasets/${encodeURIComponent(datasetId)}/forecast-runs`),

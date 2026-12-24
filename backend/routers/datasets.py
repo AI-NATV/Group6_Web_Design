@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import defer
 from sqlmodel import Session, select
@@ -11,6 +13,9 @@ from backend.database import SessionDep
 from backend.db_models import Dataset, DatasetPublic, DatasetSummary, DatasetUpdate, Role, User, utc_now
 from backend.security import AUTH_ERRORS, CurrentUser, check_owner
 from backend.services.csv_service import CsvValidationError, parse_csv
+from backend.services.overview_service import OverviewError, build_overview
+from backend.services.sample_service import FILENAME as SAMPLE_FILENAME
+from backend.services.sample_service import sample_csv
 
 
 # Every dataset route needs a logged-in user (401); datasets are private to their owner (403).
@@ -69,6 +74,24 @@ def create_dataset(session: SessionDep, user: CurrentUser, file: UploadFile = Fi
     return dataset
 
 
+def sample_dataset(owner_id: int | None = None) -> Dataset:
+    """The built-in synthetic sales data, parsed exactly like an upload."""
+
+    columns, records, raw_records, profiles = parse_csv(sample_csv())
+    return Dataset(owner_id=owner_id, filename=SAMPLE_FILENAME, rows=len(records), columns=columns,
+                   data=records, raw_data=raw_records, profiles=profiles)
+
+
+@router.post("/sample", response_model=DatasetPublic, status_code=status.HTTP_201_CREATED,
+             summary="Add the built-in sample dataset to your account")
+def create_sample_dataset(session: SessionDep, user: CurrentUser) -> Dataset:
+    dataset = sample_dataset(user.id)
+    session.add(dataset)
+    session.commit()
+    session.refresh(dataset)
+    return dataset
+
+
 @router.get("", response_model=list[DatasetSummary], summary="List your saved datasets (admins: all), newest first")
 def list_datasets(
     session: SessionDep,
@@ -89,6 +112,28 @@ def list_datasets(
 @router.get("/{dataset_id}", response_model=DatasetPublic, summary="Get one dataset", responses=NOT_FOUND)
 def read_dataset(dataset_id: int, session: SessionDep, user: CurrentUser) -> Dataset:
     return get_owned_dataset(session, dataset_id, user)
+
+
+@router.get(
+    "/{dataset_id}/overview",
+    summary="KPIs, trend, breakdowns and findings, optionally for a period and one category",
+    responses={**NOT_FOUND, 400: {"description": "Unknown column or an invalid period"}},
+)
+def read_overview(
+    dataset_id: int,
+    session: SessionDep,
+    user: CurrentUser,
+    start: date | None = None,
+    end: date | None = None,
+    measure: str | None = Query(default=None, max_length=200),
+    dimension: str | None = Query(default=None, max_length=200),
+    value: str | None = Query(default=None, max_length=500),
+) -> dict:
+    dataset = get_owned_dataset(session, dataset_id, user)
+    try:
+        return build_overview(dataset, start, end, measure, dimension, value)
+    except OverviewError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
 
 @router.patch(

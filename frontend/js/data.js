@@ -4,7 +4,6 @@ const DataWorkspace = (() => {
   const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
   let currentPage = 1;
   let library = [];
-  let busy = false;
 
   function datasetState() {
     return AppState.read();
@@ -12,73 +11,26 @@ const DataWorkspace = (() => {
 
   function renderWorkspace() {
     const state = datasetState();
-    renderDatasetLibrary(state);
-    UI.renderDatasetIndicator();
+    UI.renderDatasetPicker(library);
     const hasDataset = Boolean(state.dataset);
     document.getElementById("datasetWorkspace").hidden = !hasDataset;
     if (!hasDataset) return;
-
-    renderMetadata(state.dataset);
+    document.getElementById("datasetName").textContent = state.dataset.filename;
+    document.getElementById("datasetShape").textContent = I18n.t("data.shape", {
+      rows: UI.formatNumber(state.dataset.rows), columns: UI.formatNumber(state.dataset.columns.length),
+    });
     renderPreview(state.dataset);
     renderSemanticReview(state.dataset, state.semanticModel);
     renderQualityReport(state.dataset);
   }
 
-  function formatDate(value) {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return "";
-    return new Intl.DateTimeFormat(I18n.language() === "vi" ? "vi-VN" : "en-US", { dateStyle: "medium" }).format(date);
-  }
-
-  function renderDatasetLibrary(state) {
-    const libraryElement = document.getElementById("datasetLibrary");
-    const select = document.getElementById("datasetSelect");
-    libraryElement.hidden = library.length === 0;
-    const placeholder = state.activeDatasetId === null
-      ? `<option value="" selected>${UI.escapeHtml(I18n.t("data.chooseSaved"))}</option>`
-      : "";
-    select.innerHTML = placeholder + library.map((dataset) => {
-      const label = `${dataset.filename} · ${I18n.t("common.rows", { count: UI.formatNumber(dataset.rows) })} · ${formatDate(dataset.created_at)}`;
-      const selected = String(dataset.id) === String(state.activeDatasetId) ? "selected" : "";
-      return `<option value="${UI.escapeHtml(dataset.id)}" ${selected}>${UI.escapeHtml(label)}</option>`;
-    }).join("");
-    select.disabled = busy;
-    document.getElementById("deleteDataset").disabled = busy || state.activeDatasetId === null;
-  }
-
   async function refreshLibrary() {
     try {
-      library = await Api.listDatasets();
+      library = await UI.loadLibrary();
     } catch (error) {
       library = [];
       UI.setMessage("uploadMessage", I18n.t("data.libraryError", { error: error.message }), "error");
-      return;
     }
-    // A dataset deleted elsewhere (another tab or teammate) must not stay active here.
-    const activeId = datasetState().activeDatasetId;
-    const listIsComplete = library.length < 100;
-    if (activeId !== null && listIsComplete && !library.some((dataset) => String(dataset.id) === String(activeId))) {
-      AppState.clear();
-    }
-  }
-
-  async function whileBusy(task) {
-    busy = true;
-    renderDatasetLibrary(datasetState());
-    try {
-      return await task();
-    } finally {
-      busy = false;
-      renderDatasetLibrary(datasetState());
-    }
-  }
-
-  function renderMetadata(dataset) {
-    document.getElementById("datasetInfo").innerHTML = [
-      [I18n.t("common.file"), dataset.filename],
-      [I18n.t("common.rowsLabel"), UI.formatNumber(dataset.rows)],
-      [I18n.t("common.columns"), UI.formatNumber(dataset.columns.length)],
-    ].map(([label, value]) => `<div class="stat"><span>${label}</span><strong>${UI.escapeHtml(value)}</strong></div>`).join("");
   }
 
   function renderPreview(dataset) {
@@ -98,34 +50,34 @@ const DataWorkspace = (() => {
 
     document.getElementById("datasetTable").innerHTML = `
       <div class="table-scroll"><table><caption>${UI.escapeHtml(caption)}</caption><thead><tr>${headers}</tr></thead><tbody>${body}</tbody></table></div>
-      <nav class="pagination" aria-label="Dataset preview pages">
+      <nav class="pagination" aria-label="${UI.escapeHtml(I18n.t("data.previewTab"))}">
         <button class="button-secondary" type="button" data-preview-page="previous" ${currentPage === 1 ? "disabled" : ""}>${I18n.t("common.previous")}</button>
         <span>${I18n.t("common.page", { current: currentPage, total: pageCount })}</span>
         <button class="button-secondary" type="button" data-preview-page="next" ${currentPage === pageCount ? "disabled" : ""}>${I18n.t("common.next")}</button>
       </nav>`;
   }
 
-  function selectOptions(values, chosen) {
+  function selectOptions(values, chosen, group) {
     return values.map((value) => (
-      `<option value="${UI.escapeHtml(value)}" ${value === chosen ? "selected" : ""}>${UI.escapeHtml(value)}</option>`
+      `<option value="${UI.escapeHtml(value)}" ${value === chosen ? "selected" : ""}>${UI.escapeHtml(I18n.t(`${group}.${value}`))}</option>`
     )).join("");
   }
 
+  const TYPE_ICONS = { date: "date", number: "number", text: "text", boolean: "check" };
+
   function renderSemanticReview(dataset, semanticModel) {
     const rows = dataset.columns.map((column) => {
-      const model = semanticModel[column];
-      const confidence = model?.confidence || "low";
-      return `<tr>
-        <th scope="row">${UI.escapeHtml(column)}</th>
-        <td>${UI.escapeHtml(model?.detectedType || "unknown")}</td>
-        <td><label class="sr-only" for="type-${UI.escapeHtml(column)}">Final type for ${UI.escapeHtml(column)}</label><select id="type-${UI.escapeHtml(column)}" data-semantic="type" data-column="${UI.escapeHtml(column)}">${selectOptions(Semantic.TYPES, model?.type)}</select></td>
-        <td>${UI.escapeHtml(model?.detectedRole || "unknown")}</td>
-        <td><label class="sr-only" for="role-${UI.escapeHtml(column)}">Final role for ${UI.escapeHtml(column)}</label><select id="role-${UI.escapeHtml(column)}" data-semantic="role" data-column="${UI.escapeHtml(column)}">${selectOptions(Semantic.ROLES, model?.role)}</select></td>
-        <td><span class="badge ${UI.escapeHtml(confidence)}">${UI.escapeHtml(confidence)}</span></td>
-      </tr>`;
+      const model = semanticModel[column] || {};
+      const name = UI.escapeHtml(column);
+      const example = dataset.data.find((row) => hasValue(row[column]))?.[column] ?? "–";
+      const control = (group, values, label) => `<select data-semantic="${group}" data-column="${name}" aria-label="${UI.escapeHtml(`${label}: ${column}`)}">${selectOptions(values, model[group], group)}</select>`;
+      const confidence = model.confidence || "low";
+      return `<tr><th scope="row">${UI.icon(TYPE_ICONS[model.type] || "text")} ${name}</th><td class="muted">${UI.escapeHtml(example)}</td>
+        <td>${control("type", Semantic.TYPES, I18n.t("common.type"))}</td><td>${control("role", Semantic.ROLES, I18n.t("common.role"))}</td>
+        <td><span class="badge ${UI.escapeHtml(confidence)}">${UI.escapeHtml(I18n.t(`confidence.${confidence}`))}</span></td></tr>`;
     }).join("");
-    document.getElementById("semanticTable").innerHTML = `
-      <div class="table-scroll"><table><caption>${I18n.t("data.semanticCaption")}</caption><thead><tr><th scope="col">${I18n.t("common.column")}</th><th scope="col">${I18n.t("common.detectedType")}</th><th scope="col">${I18n.t("common.finalType")}</th><th scope="col">${I18n.t("common.recommendedRole")}</th><th scope="col">${I18n.t("common.finalRole")}</th><th scope="col">${I18n.t("common.confidence")}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    const headers = ["common.column", "data.example", "common.type", "common.role", "common.confidence"];
+    document.getElementById("semanticTable").innerHTML = `<div class="table-scroll"><table><caption class="sr-only">${UI.escapeHtml(I18n.t("data.columnsTab"))}</caption><thead><tr>${headers.map((key) => `<th scope="col">${UI.escapeHtml(I18n.t(key))}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`;
   }
 
   function hasValue(value) {
@@ -148,26 +100,33 @@ const DataWorkspace = (() => {
       total + dataset.columns.filter((column) => !hasValue(row[column])).length
     ), 0);
     const duplicates = duplicateRowCount(dataset);
-    const transformations = Object.entries(dataset.profiles || {})
+    const cells = Math.max(1, dataset.data.length * dataset.columns.length);
+    // Share of cells that are filled in and not part of a repeated row.
+    const score = Math.floor(100 * Math.max(0, 1 - (missing + duplicates * dataset.columns.length) / cells));
+    const issues = (missing ? 1 : 0) + (duplicates ? 1 : 0);
+    const badge = document.getElementById("qualityCount");
+    badge.hidden = issues === 0;
+    badge.textContent = issues;
+    const line = (count, label, action, button) => `<li><span class="${count ? "is-warn" : "is-good"}">${UI.icon(count ? "alert" : "check")}<span><strong>${UI.formatNumber(count)}</strong> ${UI.escapeHtml(I18n.t(label))}</span></span>${count ? `<button class="button-secondary" type="button" data-clean="${action}">${UI.escapeHtml(I18n.t(button))}</button>` : ""}</li>`;
+    const converted = Object.entries(dataset.profiles || {})
       .filter(([, profile]) => profile.normalized_count || profile.invalid_count)
-      .map(([column, profile]) => `<li><strong>${UI.escapeHtml(column)}</strong>: ${UI.escapeHtml(profile.detected_type)}; ${UI.formatNumber(profile.normalized_count)} normalized${profile.invalid_count ? `, ${UI.formatNumber(profile.invalid_count)} invalid → missing` : ""}.</li>`)
-      .join("");
+      .map(([column, profile]) => [column, I18n.t(`format.${profile.detected_type}`), profile.normalized_count || 0, profile.invalid_count || 0]);
+    const headers = ["common.column", "data.format", "data.converted", "data.unreadable"].map((key) => I18n.t(key));
     document.getElementById("qualityReport").innerHTML = `
-      <div class="quality-summary">
-        <div><strong>${UI.formatNumber(missing)}</strong><span>${I18n.t("data.missingCells")}</span></div>
-        <div><strong>${UI.formatNumber(duplicates)}</strong><span>${I18n.t("data.duplicateRows")}</span></div>
-      </div>
-      ${transformations ? `<section class="transformation-report"><h3>${I18n.t("data.importTransformations")}</h3><p class="muted">${I18n.t("data.transformIntro")}</p><ul>${transformations}</ul></section>` : ""}
-      <p class="muted">${I18n.t("data.cleanIntro")}</p>
-      <div class="inline-controls">
-        <button class="button-secondary" type="button" data-clean="duplicates" ${duplicates ? "" : "disabled"}>${I18n.t("data.removeDuplicates")}</button>
-        <button class="button-secondary" type="button" data-clean="missing" ${missing ? "" : "disabled"}>${I18n.t("data.removeMissing")}</button>
-      </div>
+      <div class="quality"><div class="quality-score"><strong>${score}%</strong><span class="muted small">${UI.escapeHtml(I18n.t("data.score"))}</span><div class="meter"><i style="width:${score}%"></i></div></div>
+      <ul class="quality-list">${line(missing, "data.missingCells", "missing", "data.removeMissing")}${line(duplicates, "data.duplicateRows", "duplicates", "data.removeDuplicates")}</ul></div>
+      ${converted.length ? `<details class="chart-table"><summary>${UI.escapeHtml(I18n.t("data.importTransformations"))}</summary>${Charts.tableHtml({ headers, rows: converted }, I18n.t("data.transformIntro"))}</details>` : ""}
       <div id="qualityMessage"></div>`;
   }
 
   async function saveCleanedRows(rows, messageKey) {
     const removed = datasetState().dataset.data.length - rows.length;
+    if (!rows.length) {
+      UI.toast(I18n.t("data.wouldRemoveAll"), "error");
+      return;
+    }
+    const agreed = await UI.confirm({ title: I18n.t("data.cleanTitle", { count: UI.formatNumber(removed) }), text: I18n.t("data.cleanText"), action: I18n.t("data.cleanAction") });
+    if (!agreed) return;
     document.querySelectorAll("[data-clean]").forEach((button) => { button.disabled = true; });
     try {
       await AppState.replaceRows(rows);
@@ -178,7 +137,7 @@ const DataWorkspace = (() => {
     }
     currentPage = 1;
     renderWorkspace();
-    UI.setMessage("qualityMessage", I18n.t(messageKey, { count: removed, suffix: removed === 1 ? "" : "s" }));
+    UI.toast(I18n.t(messageKey, { count: UI.formatNumber(removed) }));
   }
 
   function removeDuplicates() {
@@ -210,70 +169,62 @@ const DataWorkspace = (() => {
     return "";
   }
 
-  async function uploadSelectedFile(event) {
-    event.preventDefault();
-    const input = document.getElementById("fileInput");
-    const button = document.getElementById("uploadButton");
-    const file = input.files?.[0];
+  /* Choosing or dropping a file uploads it at once: there is nothing else to decide first. */
+  async function upload(file) {
     const error = fileError(file);
     if (error) {
       UI.setMessage("uploadMessage", error, "error");
       return;
     }
-
-    button.disabled = true;
-    button.textContent = I18n.t("data.uploading");
+    const input = document.getElementById("fileInput");
+    input.disabled = true;
     UI.setMessage("uploadMessage", I18n.t("data.analysing"), "info");
     try {
       await AppState.create(file);
       await refreshLibrary();
       currentPage = 1;
       renderWorkspace();
-      UI.setMessage("uploadMessage", I18n.t("data.saved"));
-    } catch (error) {
-      UI.setMessage("uploadMessage", error.message || I18n.t("data.uploadError"), "error");
+      UI.setMessage("uploadMessage", "");
+      UI.toast(I18n.t("data.saved"));
+    } catch (error_) {
+      UI.setMessage("uploadMessage", error_.message || I18n.t("data.uploadError"), "error");
     } finally {
-      button.disabled = false;
-      button.textContent = I18n.t("data.upload");
+      input.disabled = false;
+      input.value = ""; // the same file can be chosen again
     }
   }
 
+  function bindUpload() {
+    const zone = document.getElementById("dropzone");
+    document.getElementById("fileInput").addEventListener("change", (event) => upload(event.target.files?.[0]));
+    ["dragenter", "dragover"].forEach((name) => zone.addEventListener(name, (event) => {
+      event.preventDefault();
+      zone.classList.add("drag-over");
+    }));
+    zone.addEventListener("dragleave", (event) => {
+      if (!zone.contains(event.relatedTarget)) zone.classList.remove("drag-over");
+    });
+    zone.addEventListener("drop", (event) => {
+      event.preventDefault();
+      zone.classList.remove("drag-over");
+      if (event.dataTransfer.files.length) upload(event.dataTransfer.files[0]);
+    });
+    document.getElementById("sampleButton").addEventListener("click", (event) => UI.useSample(event.currentTarget));
+  }
+
   function bindEvents() {
-    document.getElementById("uploadForm").addEventListener("submit", uploadSelectedFile);
-    document.getElementById("fileInput").addEventListener("change", (event) => {
-      const file = event.target.files?.[0];
-      // Show the chosen file name before the user presses Upload.
-      document.getElementById("selectedFileName").textContent = file
-        ? I18n.t("data.selectedFile", { name: file.name })
-        : "";
-      UI.setMessage("uploadMessage", file ? fileError(file) : "", "error");
-    });
-    document.getElementById("datasetSelect").addEventListener("change", async (event) => {
-      // Read the choice before whileBusy re-renders the select.
-      const datasetId = event.target.value;
-      if (!datasetId) return;
-      UI.setMessage("libraryMessage", I18n.t("data.loading"), "info");
-      try {
-        await whileBusy(() => AppState.load(datasetId));
-        currentPage = 1;
-        UI.setMessage("libraryMessage", "");
-      } catch (error) {
-        UI.setMessage("libraryMessage", error.message, "error");
-      }
-      renderWorkspace();
-    });
+    bindUpload();
     document.getElementById("deleteDataset").addEventListener("click", async () => {
       const { dataset } = datasetState();
-      if (!dataset || !window.confirm(I18n.t("data.confirmDelete", { name: dataset.filename }))) return;
+      const agreed = await UI.confirm({ title: I18n.t("data.deleteDataset"), text: I18n.t("data.confirmDelete", { name: dataset.filename }), action: I18n.t("data.deleteDataset") });
+      if (!agreed) return;
       try {
-        await whileBusy(async () => {
-          await AppState.deleteDataset(dataset.id);
-          await refreshLibrary();
-        });
-        UI.setMessage("libraryMessage", "");
-        UI.setMessage("uploadMessage", I18n.t("data.deleted", { name: dataset.filename }));
+        await AppState.deleteDataset(dataset.id);
+        await refreshLibrary();
+        currentPage = 1;
+        UI.toast(I18n.t("data.deleted", { name: dataset.filename }));
       } catch (error) {
-        UI.setMessage("libraryMessage", error.message, "error");
+        UI.toast(error.message, "error");
       }
       renderWorkspace();
     });

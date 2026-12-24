@@ -19,9 +19,12 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-class ChartType(str, Enum):
+class ChartType(str, Enum):  # stored in a 7-character column: keep new names short
     bar = "bar"
+    hbar = "hbar"
     line = "line"
+    area = "area"
+    donut = "donut"
     pie = "pie"
     scatter = "scatter"
 
@@ -41,6 +44,7 @@ class Aggregation(str, Enum):
 
 EMAIL_PATTERN = r"[a-z0-9._%+\-]+@[a-z0-9\-]+(\.[a-z0-9\-]+)*\.[a-z]{2,}"
 PHONE_PATTERN = r"^\+?[0-9][0-9 .\-]{6,18}[0-9]$"
+GUEST_DOMAIN = "guest.invalid"  # reserved for demo accounts; .invalid can never be a real address
 AVATAR_MAX_CHARS = 200_000  # about 150 KB of image data after base64 encoding
 AVATAR_TYPES = ("data:image/png;base64,", "data:image/jpeg;base64,", "data:image/webp;base64,")
 
@@ -152,6 +156,13 @@ class UserCreate(UserBase):
     """Registration body: no role field, so nobody can make themselves an admin."""
 
     password: str = Field(min_length=8)
+
+    @field_validator("email")
+    @classmethod
+    def not_a_guest(cls, value: str) -> str:
+        if value.strip().lower().endswith(f"@{GUEST_DOMAIN}"):
+            raise ValueError("this address is reserved")
+        return value
 
     @field_validator("password")
     @classmethod
@@ -322,12 +333,11 @@ class ForecastRunPublic(ForecastRunSummary):
 
 # ---------- Visual schemas ----------
 
-REQUIRED_FIELDS = {
-    ChartType.scatter: {"x", "y"},
-    ChartType.bar: {"dimension", "measure"},
-    ChartType.line: {"dimension", "measure"},
-    ChartType.pie: {"dimension", "measure"},
-}
+REQUIRED_FIELDS = {kind: {"x", "y"} if kind == ChartType.scatter else {"dimension", "measure"} for kind in ChartType}
+# "series" splits the marks by a second category; "grain" groups dates by day, week or month (not a column).
+OPTIONAL_FIELDS = {kind: {"series", "grain"} for kind in (ChartType.bar, ChartType.line, ChartType.area)} | {
+    kind: {"grain"} for kind in (ChartType.hbar, ChartType.pie, ChartType.donut)}
+GRAINS = {"day", "week", "month"}
 
 
 class VisualCreate(SQLModel):
@@ -339,20 +349,26 @@ class VisualCreate(SQLModel):
     @model_validator(mode="after")
     def fields_match_chart_type(self):
         expected = REQUIRED_FIELDS[self.chart_type]
-        if set(self.fields) != expected:
+        allowed = expected | OPTIONAL_FIELDS.get(self.chart_type, set())
+        if not expected <= set(self.fields) <= allowed:
             raise ValueError(f"{self.chart_type.value} charts need exactly these fields: {', '.join(sorted(expected))}")
         if any(not column.strip() for column in self.fields.values()):
             raise ValueError("field names cannot be blank")
+        if self.fields.get("grain", "day") not in GRAINS:
+            raise ValueError("grain must be day, week or month")
         if self.date_filter is not None:
-            if set(self.date_filter) != {"column", "dates"}:
-                raise ValueError("date_filter must contain exactly a column and dates")
+            if set(self.date_filter) not in ({"column", "dates"}, {"column", "start", "end"}):
+                raise ValueError("date_filter must contain a column with either dates, or a start and an end")
             column = self.date_filter["column"]
-            dates = self.date_filter["dates"]
             if not isinstance(column, str) or not column.strip():
                 raise ValueError("date_filter column cannot be blank")
+            is_range = "start" in self.date_filter
+            dates = [self.date_filter["start"], self.date_filter["end"]] if is_range else self.date_filter["dates"]
             if not isinstance(dates, list) or any(not isinstance(value, str) for value in dates):
                 raise ValueError("date_filter dates must be a list of strings")
-            if len(dates) != len(set(dates)):
+            if is_range and dates[0] > dates[1]:
+                raise ValueError("date_filter start must not be after its end")
+            if not is_range and len(dates) != len(set(dates)):
                 raise ValueError("date_filter dates must be unique")
             if any(date.fromisoformat(value).isoformat() != value for value in dates):
                 raise ValueError("date_filter dates must use YYYY-MM-DD format")

@@ -86,11 +86,11 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   await setViewport(1440, 1000, false);
 
   await navigate("/app/login.html", "!!document.getElementById('loginForm')");
-  await scrollTo("#login");
+  await scrollTo(".auth-card");
   await capture("login_desktop");
 
   await setViewport(390, 844, true);
-  await scrollTo("#login");
+  await scrollTo(".auth-card");
   await capture("login_mobile");
 
   await setViewport(1440, 1000, false);
@@ -111,7 +111,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     Auth.setUser(await Api.me());
   })()`);
 
-  await navigate("/app/", "typeof AppState !== 'undefined' && !!document.getElementById('uploadForm')");
+  await navigate("/app/", "typeof AppState !== 'undefined' && !!document.getElementById('dropzone')");
   const csv = fs.readFileSync(path.resolve("sample_sales.csv"), "utf8");
   await evaluate(`(() => {
     const transfer = new DataTransfer();
@@ -119,14 +119,13 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const input = document.getElementById("fileInput");
     input.files = transfer.files;
     input.dispatchEvent(new Event("change", {bubbles: true}));
-    document.getElementById("uploadForm").requestSubmit();
   })()`);
   await until("AppState.activeDataset()?.filename === 'report-sample-sales.csv'");
-  await scrollTo("#overviewHeading");
+  await scrollTo("#datasetWorkspace");
   await capture("data_desktop");
 
   await setViewport(390, 844, true);
-  await scrollTo("#overviewHeading");
+  await scrollTo("#datasetWorkspace");
   await capture("data_mobile");
 
   await setViewport(1440, 1000, false);
@@ -138,7 +137,6 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const measure = document.querySelector('[data-well-select="measure"]');
     measure.value = "revenue";
     measure.dispatchEvent(new Event("change", {bubbles: true}));
-    document.getElementById("generateChart").click();
   })()`);
   await until("document.getElementById('addToDashboard') && !document.getElementById('addToDashboard').disabled");
   await evaluate("document.getElementById('addToDashboard').click()");
@@ -168,6 +166,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   await setViewport(1440, 1000, false);
   await evaluate("document.getElementById('runForecast').click()");
   await until("!document.getElementById('forecastResults').hidden && !document.getElementById('forecastControls').disabled");
+  await evaluate("document.getElementById('forecastEvaluationSection').open = true");
   await scrollTo("#forecastEvaluationSection");
   await capture("forecast_results_desktop");
 

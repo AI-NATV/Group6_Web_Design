@@ -1,5 +1,7 @@
 """Health, static frontend and CSV upload validation."""
 
+import re
+
 
 def test_health_check_returns_service_status(client):
     response = client.get("/health")
@@ -10,22 +12,17 @@ def test_health_check_returns_service_status(client):
 
 
 def test_frontend_workspaces_are_served_same_origin(client):
-    data_page = client.get("/app/")
-    visualize_page = client.get("/app/visualize.html")
-    forecast_page = client.get("/app/forecast.html")
-
-    assert data_page.status_code == 200
-    assert "Data workspace" in data_page.text
-    assert "Visualize workspace" in visualize_page.text
-    assert "Define your forecasting task" in forecast_page.text
-    login_page = client.get("/app/login.html")
-    assert "Sign in to your workspace" in login_page.text
-    assert login_page.headers["Cache-Control"] == "no-cache, must-revalidate"
-    assert 'id="project"' in login_page.text and 'id="features"' in login_page.text
-    assert 'id="feedbackForm"' in login_page.text
-    assert client.get("/app/css/style.css").status_code == 200
-    assert client.get("/app/js/visualize.js").status_code == 200
-    assert client.get("/app/js/feedback.js").status_code == 200
+    pages = {"": "dropzone", "overview.html": "kpis", "visualize.html": "chartTypes", "forecast.html": "forecastForm",
+             "login.html": "demoButton", "register.html": "registerForm"}
+    for page, element_id in pages.items():
+        response = client.get(f"/app/{page}")
+        assert response.status_code == 200
+        assert f'id="{element_id}"' in response.text
+        assert response.headers["Cache-Control"] == "no-cache, must-revalidate"
+        assert "\u00c2\u00b7" not in response.text  # text saved twice in the wrong encoding
+        # Every local script, style sheet and image a page names must exist.
+        for path in re.findall(r'(?:src|href)="((?:js|css|img)/[^"#?]+)', response.text):
+            assert client.get(f"/app/{path}").status_code == 200, path
 
 
 def test_upload_returns_json_safe_dataset(alice):

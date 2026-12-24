@@ -100,6 +100,10 @@ const AppState = (() => {
     return writeCache(toEntry(dataset, []));
   }
 
+  async function createSample() {
+    return writeCache(toEntry(await withSemanticReview(await Api.createSampleDataset()), []));
+  }
+
   async function load(id) {
     const [dataset, visuals] = await Promise.all([Api.getDataset(id), Api.listVisuals(id)]);
     return writeCache(toEntry(await withSemanticReview(dataset), visuals));
@@ -166,5 +170,5 @@ const AppState = (() => {
     }
   }
 
-  return { read, activeDataset, create, load, updateSemantic, replaceRows, addVisual, removeVisual, moveVisual, deleteDataset, clear };
+  return { read, activeDataset, create, createSample, load, updateSemantic, replaceRows, addVisual, removeVisual, moveVisual, deleteDataset, clear };
 })();

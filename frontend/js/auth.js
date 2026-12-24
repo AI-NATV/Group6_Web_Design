@@ -5,7 +5,7 @@
 const Auth = (() => {
   const TOKEN_KEY = "revenue-analytics-token";
   const USER_KEY = "revenue-analytics-user";
-  const PAGES = ["index.html", "visualize.html", "forecast.html"];
+  const PAGES = ["overview.html", "index.html", "visualize.html", "forecast.html"];
 
   function read(key) {
     try {
@@ -58,7 +58,7 @@ const Auth = (() => {
 
   // Only app pages are accepted as a return address, so a crafted link cannot redirect elsewhere.
   function safeNext(value) {
-    return PAGES.includes(value) ? value : "index.html";
+    return PAGES.includes(value) ? value : "overview.html";
   }
 
   function redirectToLogin(reason) {

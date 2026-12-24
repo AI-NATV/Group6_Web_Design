@@ -12,7 +12,7 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel
 
 from backend import db_models  # noqa: F401  (registers the tables)
-from backend import security
+from backend import rate_limit, security
 from backend.database import get_session, make_engine
 from backend.db_models import Role, User
 from backend.main import app
@@ -25,6 +25,12 @@ security.password_hash = PasswordHash((BcryptHasher(rounds=4),))
 # Tests use an in-memory SQLite database by default. Set TEST_DATABASE_URL to a
 # separate, disposable PostgreSQL database to run them there; its tables are dropped.
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL", "sqlite://")
+
+
+@pytest.fixture(autouse=True)
+def fresh_rate_limits():
+    for limiter in (rate_limit.login_limit, rate_limit.demo_limit, rate_limit.feedback_limit):
+        limiter.reset()
 
 
 @pytest.fixture(name="session")

@@ -9,6 +9,7 @@ venv/
 .env
 data/
 .tmp-forecast-qa/
+.tmp-browser-check/
 
 # Editor / operating-system files
 .vscode/

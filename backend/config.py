@@ -34,4 +34,6 @@ DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./data/app.db")
 # forge a token for any user. Generate one per environment with
 #   python -c "import secrets; print(secrets.token_hex(32))"
 SECRET_KEY = os.getenv("SECRET_KEY", "")
+# "Try the demo" creates guest accounts that are deleted after 24 hours.
+DEMO_ENABLED = os.getenv("DEMO_ENABLED", "true").strip().lower() in ("1", "true", "yes")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))

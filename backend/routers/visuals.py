@@ -52,7 +52,7 @@ def list_visuals(dataset_id: int, session: SessionDep, user: CurrentUser) -> lis
 )
 def create_visual(dataset_id: int, visual_in: VisualCreate, session: SessionDep, user: CurrentUser) -> Visual:
     dataset = get_owned_dataset(session, dataset_id, user)
-    missing = [column for column in visual_in.fields.values() if column not in dataset.columns]
+    missing = [column for name, column in visual_in.fields.items() if name != "grain" and column not in dataset.columns]
     if missing:
         raise HTTPException(status_code=400, detail=f"Column {missing[0]!r} does not exist in this dataset")
     if visual_in.date_filter is not None:
@@ -63,7 +63,7 @@ def create_visual(dataset_id: int, visual_in: VisualCreate, session: SessionDep,
             row.get(column) for row in dataset.data
             if isinstance(row.get(column), str) and _is_iso_date(row[column])
         }
-        unknown_dates = set(visual_in.date_filter["dates"]) - valid_dates
+        unknown_dates = set(visual_in.date_filter.get("dates", [])) - valid_dates
         if unknown_dates:
             raise HTTPException(status_code=400, detail="Date filter contains a value not present in this dataset")
     visual = Visual.model_validate(visual_in, update={"dataset_id": dataset.id, "position": len(dataset.visuals)})

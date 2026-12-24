@@ -1,59 +1,31 @@
 /* Header tools shared by every page.
- * - Theme (auto, light, dark): a per-browser preference, kept in localStorage.
+ * - Theme button; the preference itself lives in theme.js.
  * - Account dialog (signed-in pages only): optional display name and phone,
  *   profile picture, About, log out, and account deletion with two confirmations.
  * Every value from the server is escaped before it is placed in the page. */
 const Account = (() => {
-  const THEME_KEY = "revenue-analytics-theme";
   const AVATAR_TYPES = ["image/png", "image/jpeg", "image/webp"];
   // The server accepts at most 200,000 characters of data URL; 140 KB of image stays under that after base64.
   const MAX_AVATAR_BYTES = 140 * 1024;
-  const API_VERSION = "0.6.0";
+  const API_VERSION = "1.0.0";
   const t = (key, variables) => I18n.t(key, variables);
   const el = (id) => document.getElementById(id);
   const escape = (value) => UI.escapeHtml(value);
 
   // ---------- theme ----------
-  function storedTheme() {
-    try {
-      return localStorage.getItem(THEME_KEY) || "system";
-    } catch {
-      return "system";
-    }
-  }
-
-  function applyTheme(choice) {
-    const root = document.documentElement;
-    if (choice === "light" || choice === "dark") root.dataset.theme = choice;
-    else delete root.dataset.theme;
-  }
-
-  function nextTheme(choice) {
-    return { system: "light", light: "dark", dark: "system" }[choice] || "system";
-  }
-
-  function renderThemeButton(button, choice) {
-    button.textContent = t(`theme.${choice}`);
-    button.dataset.theme = choice;
-  }
-
   function mountThemeButton(status) {
     const button = document.createElement("button");
     button.id = "themeButton";
     button.type = "button";
-    button.className = "button-secondary header-button";
-    renderThemeButton(button, storedTheme());
-    button.addEventListener("click", () => {
-      const choice = nextTheme(button.dataset.theme);
-      try {
-        localStorage.setItem(THEME_KEY, choice);
-      } catch {
-        // Storage may be blocked; the theme still changes for this page view.
-      }
-      applyTheme(choice);
-      renderThemeButton(button, choice);
-    });
-    status.prepend(button);
+    button.className = "icon-button";
+    const render = (choice) => {
+      button.innerHTML = UI.icon(choice);
+      button.title = t(`theme.${choice}`);
+      button.setAttribute("aria-label", t(`theme.${choice}`));
+    };
+    render(Theme.choice());
+    button.addEventListener("click", () => render(Theme.next()));
+    status.append(button);
   }
 
   // ---------- account dialog ----------
@@ -104,14 +76,15 @@ const Account = (() => {
       <section class="account-section" aria-labelledby="accountAboutHeading">
         <h3 id="accountAboutHeading">${escape(t("account.about"))}</h3>
         <p>${escape(t("account.aboutText"))}</p>
-        <p class="muted small">${escape(t("account.versions"))}: API ${escape(API_VERSION)} · FastAPI 0.162.0 · SQLModel 0.0.48 · pandas 3.0.5 · scikit-learn 1.8.0 · Chart.js 4.5.1</p>
+<p class="muted small">API ${escape(API_VERSION)}</p>
       </section>
 
       <section class="account-section">
         <button id="accountLogout" class="button-secondary" type="button">${escape(t("auth.logout"))}</button>
       </section>
 
-      <section class="account-section account-danger" aria-labelledby="accountDeleteHeading">
+      ${account.email.endsWith("@guest.invalid") ? `<p class="message info">${escape(t("account.guest"))}</p>` : ""}
+      <section class="account-section account-danger" ${account.email.endsWith("@guest.invalid") ? "hidden" : ""} aria-labelledby="accountDeleteHeading">
         <h3 id="accountDeleteHeading">${escape(t("account.deleteTitle"))}</h3>
         <p class="muted small">${escape(t("account.deleteText"))}</p>
         <label for="accountDeletePassword">${escape(t("account.password"))}</label>
@@ -153,8 +126,7 @@ const Account = (() => {
     const button = document.createElement("button");
     button.id = "accountButton";
     button.type = "button";
-    button.className = "button-secondary header-button";
-    button.textContent = t("account.open");
+    button.className = "avatar-button";
 
     const dialog = document.createElement("dialog");
     dialog.id = "accountDialog";
@@ -162,7 +134,8 @@ const Account = (() => {
     dialog.setAttribute("aria-labelledby", "accountTitle");
     dialog.innerHTML = dialogMarkup(account);
 
-    status.prepend(button);
+    status.append(button);
+    UI.renderUser();
     document.body.appendChild(dialog);
     bindAccountEvents(button, dialog);
   }
@@ -262,7 +235,6 @@ const Account = (() => {
 
   // ---------- mount ----------
   function mount() {
-    applyTheme(storedTheme());
     const status = document.querySelector(".header-status");
     if (!status) return;
     mountThemeButton(status);
@@ -271,5 +243,4 @@ const Account = (() => {
   }
 
   window.addEventListener("DOMContentLoaded", mount);
-  return { applyTheme, nextTheme };
 })();

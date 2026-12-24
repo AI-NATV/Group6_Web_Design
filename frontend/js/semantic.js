@@ -72,6 +72,15 @@ const Semantic = (() => {
     return typeof value === "number" ? value : Number(String(value ?? "").replaceAll(",", ""));
   }
 
+  /* Prices, rates and ratings are averaged; adding them up is meaningless.
+   * Same rule as aggregation_for() in backend/services/overview_service.py. */
+  const NON_ADDITIVE = /(^|_)(price|rate|ratio|percent|percentage|pct|score|rating|age|avg|average|mean|margin|open|close|last|high|low|index|temperature)(_|$)/;
+
+  function defaultAggregation(column, profile) {
+    if (profile?.detected_type === "percentage") return "average";
+    return NON_ADDITIVE.test(column.toLowerCase().replace(/[^a-z0-9]+/g, "_")) ? "average" : "sum";
+  }
+
   function isNumericField(metadata) {
     return metadata?.type === "number";
   }
@@ -80,5 +89,5 @@ const Semantic = (() => {
     return ["category", "date", "boolean"].includes(metadata?.role);
   }
 
-  return { TYPES, ROLES, analyze, toNumber, isNumericField, isDimensionField };
+  return { TYPES, ROLES, analyze, toNumber, defaultAggregation, isNumericField, isDimensionField };
 })();

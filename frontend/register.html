@@ -4,57 +4,52 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="api-base" content="auto">
+  <meta name="description" content="Upload a sales CSV and get a dashboard, custom charts and a tested forecast.">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <title>Create account Â· Revenue Analytics</title>
-  <link rel="stylesheet" href="css/style.css?v=required-fields-1">
+  <title>Create an account · Revenue Analytics</title>
+  <link rel="stylesheet" href="css/style.css?v=2.0">
+  <script src="js/theme.js?v=2.0"></script>
 </head>
-<body class="auth-page" data-page-title="page.register">
+<body data-page-title="page.register" class="landing">
+  <a class="skip-link" href="#main" data-i18n="nav.skip">Skip to content</a>
   <header class="app-header">
     <div class="header-inner">
-      <a class="brand" href="login.html"><span>Revenue</span> Analytics</a>
-      <div class="header-status"><label class="language-control"><span class="sr-only" data-i18n="language.label">Language</span><select id="languageSelect" name="language" aria-label="Language" data-i18n-aria-label="language.label"><option value="en">EN</option><option value="vi">VI</option></select></label><span id="apiStatus" class="status">Checking API…</span></div>
+      <a class="brand" href="login.html"><img src="favicon.svg" alt="" width="28" height="28"><span>Revenue Analytics</span></a>
+      <div class="header-status"><span id="apiStatus" class="status" role="status" hidden></span><label class="language-control"><span class="sr-only" data-i18n="language.label">Language</span><select id="languageSelect" name="language"><option value="en">EN</option><option value="vi">VI</option></select></label></div>
     </div>
   </header>
 
-  <main class="page-shell">
-    <section class="workspace-intro">
-      <p class="eyebrow" data-i18n="auth.eyebrow">Account</p>
-      <h1 data-i18n="auth.registerTitle">Create your account</h1>
-      <p data-i18n="auth.registerIntro">Save datasets and dashboards privately in your workspace.</p>
-    </section>
-
-    <img class="auth-illustration" src="img/login-illustration.webp" alt="Charts of revenue rising and falling, with a hand drawing on a holographic graph" width="640" height="400" loading="lazy">
-    <div id="authMessage" aria-live="polite"></div>
-
-    <section class="card auth-card" aria-labelledby="registerHeading">
-      <h2 id="registerHeading" data-i18n="auth.register">Create an account</h2>
+  <main id="main" class="page">
+    <section class="card auth-card register-card" aria-labelledby="registerHeading">
+      <h1 id="registerHeading" data-i18n="auth.registerTitle">Create your account</h1>
       <form id="registerForm" class="auth-form" action="/api/v1/register" method="post" novalidate>
-        <label for="registerEmail" data-i18n="auth.email">Email</label>
-        <input id="registerEmail" name="email" type="email" autocomplete="email" required maxlength="254" aria-describedby="registerRules">
-        <label for="registerPassword" data-i18n="auth.password">Password</label>
-        <input id="registerPassword" name="password" type="password" autocomplete="new-password" required minlength="8" aria-describedby="registerRules">
-        <label for="registerConfirm" data-i18n="auth.confirmPassword">Repeat password</label>
-        <input id="registerConfirm" name="confirm_password" type="password" autocomplete="new-password" required minlength="8">
-        <p id="registerRules" class="muted small" data-i18n="auth.rules">Email: use a valid address. Password: at least 8 characters.</p>
-        <button id="registerButton" type="submit" data-i18n="auth.registerButton">Create account</button>
+          <label for="registerEmail" data-i18n="auth.email">Email</label>
+          <input id="registerEmail" name="email" type="email" autocomplete="email" maxlength="254" required>
+          <label for="registerPassword" data-i18n="auth.password">Password</label>
+          <input id="registerPassword" name="password" type="password" autocomplete="new-password" minlength="8" aria-describedby="registerRules" required>
+          <p id="registerRules" class="field-hint" data-i18n="auth.rules">At least 8 characters.</p>
+          <label for="registerConfirm" data-i18n="auth.confirmPassword">Repeat password</label>
+          <input id="registerConfirm" name="confirm_password" type="password" autocomplete="new-password" minlength="8" required>
+          <button id="registerButton" type="submit" data-i18n="auth.registerButton">Create account</button>
       </form>
-      <div class="auth-switch"><span data-i18n="auth.alreadyMember">Already have an account?</span><a href="login.html" class="auth-switch-link" data-i18n="auth.signInLink">Sign in</a></div>
+      <div id="authMessage" aria-live="polite"></div>
+      <p class="auth-switch"><span data-i18n="auth.alreadyMember">Already have an account?</span> <a href="login.html" data-i18n="auth.signInLink">Sign in</a></p>
     </section>
   </main>
 
   <footer class="app-footer">
-    <div class="footer-inner">
-      <p data-i18n="footer.project">Revenue Analytics Â· Group 6 Â· Web Design and Programming</p>
-      <p data-i18n="footer.privacy">Datasets and saved visuals are stored in the project database and visible only to your account.</p>
-    </div>
+    <div class="footer-inner"><p>Revenue Analytics · Group 6</p><p data-i18n="footer.privacy">Your data is visible only to your account.</p></div>
   </footer>
 
-  <script src="js/state.js?v=auth-pages-1" defer></script>
-  <script src="js/auth.js?v=tab-session-1" defer></script>
-  <script src="js/api.js?v=auth-pages-1" defer></script>
-  <script src="js/i18n.js?v=required-fields-1" defer></script>
-  <script src="js/ui.js?v=required-fields-1" defer></script>
-  <script src="js/account.js?v=account-2" defer></script>
-  <script src="js/login.js?v=auth-pages-1" defer></script>
+  <script src="js/state.js?v=2.0" defer></script>
+  <script src="js/semantic.js?v=2.0" defer></script>
+  <script src="js/auth.js?v=2.0" defer></script>
+  <script src="js/api.js?v=2.0" defer></script>
+  <script src="js/locales/en.js?v=2.0" defer></script>
+  <script src="js/locales/vi.js?v=2.0" defer></script>
+  <script src="js/i18n.js?v=2.0" defer></script>
+  <script src="js/ui.js?v=2.0" defer></script>
+  <script src="js/account.js?v=2.0" defer></script>
+  <script src="js/login.js?v=2.0" defer></script>
 </body>
 </html>

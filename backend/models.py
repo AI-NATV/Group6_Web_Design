@@ -37,6 +37,9 @@ class ForecastPoint(BaseModel):
     step: int
     date: str | None
     predicted: float
+    # Typical error range, estimated from the validation errors (see "interval" in the response).
+    lower: float | None = None
+    upper: float | None = None
 
 
 class BacktestPoint(BaseModel):
@@ -62,6 +65,7 @@ class ForecastResponse(BaseModel):
     history: list[dict[str, Any]]
     backtest: list[BacktestPoint]
     forecast: list[ForecastPoint]
+    interval: dict[str, Any]
 
 
 class DatasetForecastTask(BaseModel):

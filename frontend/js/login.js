@@ -49,6 +49,22 @@ const LoginPage = (() => {
     submit(event.target, el("loginButton"), "auth.signingIn", "auth.signIn", () => signIn(email, password));
   }
 
+  /* A guest account with sample data, so a visitor can look around before signing up. */
+  async function startDemo(event) {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const { access_token: token } = await Api.startDemo();
+      Auth.clearSession();
+      Auth.setToken(token);
+      Auth.setUser(await Api.me());
+      window.location.replace("overview.html");
+    } catch (error) {
+      UI.toast(error.message, "error");
+      button.disabled = false;
+    }
+  }
+
   function onRegister(event) {
     event.preventDefault();
     const email = el("registerEmail").value.trim();
@@ -75,6 +91,7 @@ const LoginPage = (() => {
     if (params.get("reason") === "deleted") UI.setMessage("authMessage", t("auth.deleted"));
     UI.checkApiStatus();
     el("loginForm")?.addEventListener("submit", onLogin);
+    el("demoButton")?.addEventListener("click", startDemo);
     el("registerForm")?.addEventListener("submit", onRegister);
   }
 

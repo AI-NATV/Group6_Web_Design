@@ -4,91 +4,72 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="api-base" content="auto">
+  <meta name="description" content="Upload a sales CSV and get a dashboard, custom charts and a tested forecast.">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <title>Data Â· Revenue Analytics</title>
-  <link rel="stylesheet" href="css/style.css?v=required-fields-1">
+  <title>Data · Revenue Analytics</title>
+  <link rel="stylesheet" href="css/style.css?v=2.0">
+  <script src="js/theme.js?v=2.0"></script>
 </head>
 <body data-page-title="page.data">
+  <a class="skip-link" href="#main" data-i18n="nav.skip">Skip to content</a>
   <header class="app-header">
     <div class="header-inner">
-      <a class="brand" href="index.html"><span>Revenue</span> Analytics</a>
+      <a class="brand" href="overview.html" aria-label="Revenue Analytics"><img src="favicon.svg" alt="" width="28" height="28"><span>Revenue Analytics</span></a>
       <nav class="main-nav" aria-label="Primary navigation" data-i18n-aria-label="nav.primary">
-        <a href="index.html" data-page="data" data-i18n="nav.data">Data</a>
-        <a href="visualize.html" data-page="visualize" data-i18n="nav.visualize">Visualize</a>
-        <a href="forecast.html" data-page="forecast" data-i18n="nav.forecast">Forecast</a>
+        <a href="overview.html" data-page="overview"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#overview"></use></svg><span data-i18n="nav.overview">Overview</span></a>
+        <a href="index.html" data-page="data"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#data"></use></svg><span data-i18n="nav.data">Data</span></a>
+        <a href="visualize.html" data-page="visualize"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#visualize"></use></svg><span data-i18n="nav.visualize">Charts</span></a>
+        <a href="forecast.html" data-page="forecast"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#forecast"></use></svg><span data-i18n="nav.forecast">Forecast</span></a>
       </nav>
-      <div class="header-status"><label class="language-control"><span class="sr-only" data-i18n="language.label">Language</span><select id="languageSelect" name="language" aria-label="Language" data-i18n-aria-label="language.label"><option value="en">EN</option><option value="vi">VI</option></select></label><span id="activeDataset" class="dataset-indicator">No active dataset</span><span id="apiStatus" class="status">Checking API…</span><span id="currentUser" class="user-indicator" hidden></span><button id="logoutButton" class="button-secondary header-button" type="button" hidden data-i18n="auth.logout">Log out</button></div>
+      <div class="header-status"><span id="apiStatus" class="status" role="status" hidden></span><label class="dataset-picker" hidden><span class="sr-only" data-i18n="data.activeDataset">Open dataset</span><select id="datasetSelect" name="dataset"></select></label><label class="language-control"><span class="sr-only" data-i18n="language.label">Language</span><select id="languageSelect" name="language"><option value="en">EN</option><option value="vi">VI</option></select></label></div>
     </div>
   </header>
 
-  <main class="page-shell">
-    <section class="workspace-intro">
-      <p class="eyebrow" data-i18n="data.eyebrow">Data workspace</p>
-      <h1 data-i18n="data.title">Prepare a trusted active dataset</h1>
-      <p data-i18n="data.intro">Upload a CSV, inspect its shape, and review the field meaning that drives every visual.</p>
-    </section>
-
-    <section class="card upload-card" aria-labelledby="uploadHeading">
-      <div>
-        <h2 id="uploadHeading" data-i18n="data.upload">Upload CSV</h2>
-        <p class="muted" data-i18n="data.csvOnly">CSV only</p>
+  <main id="main" class="page">
+    <div class="page-head"><h1 data-i18n="nav.data">Data</h1></div>
+    <section id="dropzone" class="dropzone" aria-labelledby="uploadHeading">
+      <svg class="icon" aria-hidden="true"><use href="img/icons.svg#upload"></use></svg>
+      <div class="dropzone-text"><h2 id="uploadHeading" data-i18n="data.dropTitle">Drop a CSV file here</h2><p data-i18n="data.dropHint">Up to 10 MB. Dates, currencies and percentages are recognised for you.</p></div>
+      <div class="actions">
+        <button id="sampleButton" class="button-secondary" type="button"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#play"></use></svg><span data-i18n="data.useSample">Use sample data</span></button>
+        <label class="button-link file-picker"><span data-i18n="data.chooseCsv">Choose a file</span><input type="file" id="fileInput" name="file" accept=".csv,text/csv"></label>
       </div>
-      <form id="uploadForm" class="upload-controls" action="/api/v1/datasets" method="post" enctype="multipart/form-data" novalidate>
-        <label class="file-picker" for="fileInput"><span data-i18n="data.chooseCsv">Choose CSV</span><input type="file" id="fileInput" name="file" accept=".csv,text/csv" required></label>
-        <span id="selectedFileName" class="selected-file" aria-live="polite"></span>
-        <button id="uploadButton" type="submit" data-i18n="data.upload">Upload CSV</button>
-      </form>
-      <div id="uploadMessage"></div>
     </section>
+    <div id="uploadMessage" aria-live="polite"></div>
 
-    <div class="data-layout">
-      <aside id="datasetLibrary" class="card dataset-library" hidden aria-labelledby="datasetLibraryHeading">
-        <p class="eyebrow" data-i18n="data.datasets">Datasets</p>
-        <h2 id="datasetLibraryHeading" data-i18n="data.savedDatasets">Saved datasets</h2>
-        <label class="sr-only" for="datasetSelect" data-i18n="data.activeDataset">Active dataset</label>
-        <select id="datasetSelect" name="dataset"></select>
-        <button id="deleteDataset" class="button-secondary button-danger" type="button" disabled data-i18n="data.deleteDataset">Delete dataset</button>
-        <div id="libraryMessage" aria-live="polite"></div>
-      </aside>
-
-      <div id="datasetWorkspace" hidden>
-      <section class="card" aria-labelledby="overviewHeading">
-        <div class="section-heading"><div><p class="eyebrow" data-i18n="data.activeDataset">Active dataset</p><h2 id="overviewHeading" data-i18n="data.overview">Dataset overview</h2></div><a class="text-link" href="visualize.html" data-i18n="data.openVisualize">Open Visualize →</a></div>
-        <div id="datasetInfo" class="stats"></div>
-        <div id="datasetTable"></div>
-      </section>
-
-      <section class="card" aria-labelledby="semanticHeading">
-        <p class="eyebrow" data-i18n="data.semantic">Semantic review</p>
-        <h2 id="semanticHeading" data-i18n="data.reviewColumns">Review column meaning</h2>
-        <p class="muted" data-i18n="data.semanticIntro">These are recommendations, not rules. Your final selections are used by the visual builder.</p>
-        <div id="semanticTable"></div>
-        <div id="semanticMessage" aria-live="polite"></div>
-      </section>
-
-      <section class="card" aria-labelledby="qualityHeading">
-        <p class="eyebrow" data-i18n="data.preparation">Data preparation</p>
-        <h2 id="qualityHeading" data-i18n="data.quality">Quality checks</h2>
-        <div id="qualityReport"></div>
-      </section>
+    <section id="datasetWorkspace" class="card" aria-labelledby="datasetName" hidden>
+      <div class="card-head">
+        <div><h2 id="datasetName"></h2><p id="datasetShape"></p></div>
+        <div class="actions"><button id="deleteDataset" class="icon-button" type="button" title="Delete dataset" aria-label="Delete dataset" data-i18n-aria-label="data.deleteDataset"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#trash"></use></svg></button><a class="button-link" href="overview.html"><span data-i18n="data.openOverview">Open overview</span><svg class="icon" aria-hidden="true"><use href="img/icons.svg#right"></use></svg></a></div>
       </div>
-    </div>
+      <div class="tabs" role="tablist" aria-label="Dataset" data-i18n-aria-label="nav.data">
+        <button id="tabPreview" type="button" role="tab" aria-selected="true" aria-controls="panelPreview" data-i18n="data.previewTab">Rows</button>
+        <button id="tabColumns" type="button" role="tab" aria-selected="false" aria-controls="panelColumns" data-i18n="data.columnsTab">Columns</button>
+        <button id="tabQuality" type="button" role="tab" aria-selected="false" aria-controls="panelQuality"><span data-i18n="data.qualityTab">Quality</span><span id="qualityCount" class="tab-count" hidden></span></button>
+      </div>
+      <div id="panelPreview" role="tabpanel" aria-labelledby="tabPreview"><div id="datasetTable"></div></div>
+      <div id="panelColumns" role="tabpanel" aria-labelledby="tabColumns" hidden>
+        <p class="muted small" data-i18n="data.columnsHint">Correct a type or role if it was read wrongly; charts follow your choice.</p>
+        <div id="semanticTable"></div><div id="semanticMessage" aria-live="polite"></div>
+      </div>
+      <div id="panelQuality" role="tabpanel" aria-labelledby="tabQuality" hidden><div id="qualityReport"></div></div>
+    </section>
   </main>
 
   <footer class="app-footer">
-    <div class="footer-inner">
-      <p data-i18n="footer.project">Revenue Analytics Â· Group 6 Â· Web Design and Programming</p>
-      <p data-i18n="footer.privacy">Datasets and saved visuals are stored in the project database and visible only to your account.</p>
-    </div>
+    <div class="footer-inner"><p>Revenue Analytics · Group 6</p><p data-i18n="footer.privacy">Your data is visible only to your account.</p></div>
   </footer>
 
-  <script src="js/state.js?v=auth-1" defer></script>
-  <script src="js/semantic.js" defer></script>
-  <script src="js/auth.js?v=tab-session-1" defer></script>
-  <script src="js/api.js?v=auth-1" defer></script>
-  <script src="js/i18n.js?v=required-fields-1" defer></script>
-  <script src="js/ui.js?v=required-fields-1" defer></script>
-  <script src="js/account.js?v=account-2" defer></script>
-  <script src="js/data.js?v=upload-preview-3" defer></script>
+  <script src="js/state.js?v=2.0" defer></script>
+  <script src="js/semantic.js?v=2.0" defer></script>
+  <script src="js/auth.js?v=2.0" defer></script>
+  <script src="js/api.js?v=2.0" defer></script>
+  <script src="js/locales/en.js?v=2.0" defer></script>
+  <script src="js/locales/vi.js?v=2.0" defer></script>
+  <script src="js/i18n.js?v=2.0" defer></script>
+  <script src="js/ui.js?v=2.0" defer></script>
+  <script src="js/account.js?v=2.0" defer></script>
+  <script src="js/charts.js?v=2.0" defer></script>
+  <script src="js/data.js?v=2.0" defer></script>
 </body>
 </html>

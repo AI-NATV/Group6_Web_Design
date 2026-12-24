@@ -12,6 +12,7 @@ from sqlmodel import select
 
 from backend.database import SessionDep
 from backend.db_models import AccountDelete, AvatarUpdate, Token, User, UserCreate, UserPublic, UserUpdate
+from backend.rate_limit import login_limit
 from backend.security import CurrentUser, authenticate, create_access_token, hash_password, verify_password
 
 
@@ -42,7 +43,8 @@ def register(user_in: UserCreate, session: SessionDep) -> User:
     "/token",
     response_model=Token,
     summary="Log in with an email and password (form fields; the form field is named username) to get a Bearer token",
-    responses={401: {"description": "Incorrect email or password"}},
+    dependencies=[Depends(login_limit)],
+    responses={401: {"description": "Incorrect email or password"}, 429: {"description": "Too many attempts"}},
 )
 def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], session: SessionDep) -> Token:
     # OAuth2 requires the field to be called "username"; its value is the email address.

@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from backend.config import ALLOWED_ORIGINS
 from backend.database import create_db_and_tables
 from backend.models import ForecastRequest, ForecastResponse, HealthResponse
-from backend.routers import auth, datasets, feedback, forecast as dataset_forecast, visuals
+from backend.routers import auth, datasets, demo, feedback, forecast as dataset_forecast, visuals
 from backend.routers.forecast import runs_router as forecast_runs
 from backend.security import require_secret_key
 from backend.services.forecast_service import ForecastValidationError, run_forecast
@@ -35,7 +35,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="Revenue Analytics API",
-    version="0.6.0",
+    version="1.0.0",
     description="Saved CSV datasets and dashboards, local feature review, forecast runs with chronological validation, and public feedback.",
     lifespan=lifespan,
     openapi_tags=[
@@ -51,7 +51,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=False,
-    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
 )
 
@@ -95,6 +95,7 @@ def forecast(payload: ForecastRequest) -> ForecastResponse:
 
 
 app.include_router(auth.router, prefix="/api/v1")
+app.include_router(demo.router, prefix="/api/v1")
 app.include_router(feedback.router, prefix="/api/v1")
 app.include_router(datasets.router, prefix="/api/v1")
 app.include_router(visuals.router, prefix="/api/v1")

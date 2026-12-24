@@ -1,10 +1,11 @@
 """Public feedback submission and administrator-only review."""
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlmodel import select
 
 from backend.database import SessionDep
 from backend.db_models import Feedback, FeedbackCreate, FeedbackPublic, FeedbackReceipt
+from backend.rate_limit import feedback_limit
 from backend.security import AdminUser
 
 
